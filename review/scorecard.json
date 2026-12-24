@@ -1,0 +1,98 @@
+{
+ "ip": "m_vlsit_axi4_upsizer, m_vlsit_axi3_upsizer",
+ "reviewed_spec": "spec/AXI4_Upsizer_Design_Specification.md",
+ "date": "2026-12-23",
+ "areas": [
+  {
+   "id": "application_fit",
+   "weight": 1,
+   "score": 4,
+   "justification": "Clear use and neighbours; the depth example is wrong (spec F-01)"
+  },
+  {
+   "id": "features",
+   "weight": 1,
+   "score": 3,
+   "justification": "Complete for in-order traffic; no support for reordered reads"
+  },
+  {
+   "id": "functions",
+   "weight": 1.5,
+   "score": 3,
+   "justification": "Conversion and data path proven; PB-01 in the AXI3 write path"
+  },
+  {
+   "id": "interfaces",
+   "weight": 1.5,
+   "score": 2,
+   "justification": "Two M-side ordering problems, PB-01 and PB-02"
+  },
+  {
+   "id": "clock_reset_cdc",
+   "weight": 1.5,
+   "score": 4,
+   "justification": "One clock, clean reset; two text corrections"
+  },
+  {
+   "id": "parameters",
+   "weight": 1,
+   "score": 4,
+   "justification": "Table and RTL agree; range contradictions only"
+  },
+  {
+   "id": "data_representation",
+   "weight": 0.5,
+   "score": 4,
+   "justification": "Slots, widths and byte order defined; LAST defined twice"
+  },
+  {
+   "id": "asic_feasibility",
+   "weight": 1.5,
+   "score": 3,
+   "justification": "No latch, macro or multiplier; never synthesized here"
+  },
+  {
+   "id": "sdc_timing",
+   "weight": 1.5,
+   "score": 2,
+   "justification": "Clock and exception statement present; no target and no timing result"
+  },
+  {
+   "id": "area_power",
+   "weight": 1,
+   "score": 1,
+   "justification": "Not stated (TBD-001)"
+  },
+  {
+   "id": "performance",
+   "weight": 1.5,
+   "score": 4,
+   "justification": "One beat per cycle at depth 4 and all latencies measured; not at depth 2 with single beats"
+  },
+  {
+   "id": "dft",
+   "weight": 1,
+   "score": 3,
+   "justification": "Excluded on purpose; the RTL style permits scan"
+  },
+  {
+   "id": "verification_quality",
+   "weight": 1.5,
+   "score": 2,
+   "justification": "Good testbench, but it does not run as delivered and misses both ordering bugs"
+  },
+  {
+   "id": "documentation",
+   "weight": 0.5,
+   "score": 3,
+   "justification": "Traceable; several contradictions and stale README texts"
+  },
+  {
+   "id": "integration_effort",
+   "weight": 1,
+   "score": 2,
+   "justification": "File list incomplete; the read-order condition is easy to miss"
+  }
+ ],
+ "findings": []
+}

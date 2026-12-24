@@ -1,0 +1,44 @@
+requirement,rql_module,rtl_location,test_or_property,status,comment
+REQ-FUNC-001,m_vlsit_ups_wr_pack,rtl/common/m_vlsit_ups_wr_pack.sv:101,TEST-001;TEST-012,match,Packed reads of partial words fetch more bytes on the M side (spec F-08)
+REQ-FUNC-002,m_vlsit_ups_attribute,rtl/common/m_vlsit_ups_attribute.sv:97,TEST-004;TEST-007;mutants,match,
+REQ-FUNC-003,m_vlsit_ups_attribute,rtl/common/m_vlsit_ups_attribute.sv:142,TEST-004,match,
+REQ-FUNC-004,m_vlsit_ups_attribute,rtl/common/m_vlsit_ups_attribute.sv:104,TEST-002;TEST-003,match,
+REQ-FUNC-005,m_vlsit_ups_attribute,rtl/common/m_vlsit_ups_attribute.sv:137,TEST-007,match,
+REQ-FUNC-006,m_vlsit_ups_attribute,rtl/common/m_vlsit_ups_attribute.sv:131,TEST-007,match,
+REQ-FUNC-007,m_vlsit_ups_beat_addr,rtl/common/m_vlsit_ups_beat_addr.sv:91,TEST-007;TEST-008,match,
+REQ-FUNC-008,m_vlsit_ups_wr_pack,rtl/common/m_vlsit_ups_wr_pack.sv:94,TEST-004,match,"WLAST is generated (DEC-026), equal for legal input (spec F-05)"
+REQ-FUNC-009,m_vlsit_ups_wr_pack,rtl/common/m_vlsit_ups_wr_pack.sv:101,TEST-002;TEST-003,match,
+REQ-FUNC-010,m_vlsit_ups_wr_pack,rtl/common/m_vlsit_ups_wr_pack.sv:88,TEST-006,match,
+REQ-FUNC-011,m_vlsit_ups_wr_path,rtl/common/m_vlsit_ups_wr_path.sv:223,TEST-009,match,
+REQ-FUNC-012,m_vlsit_ups_rd_unpack,rtl/common/m_vlsit_ups_rd_unpack.sv:94,TEST-008,match,RLAST is generated (DEC-026) (spec F-05)
+REQ-FUNC-013,m_vlsit_ups_rd_unpack,rtl/common/m_vlsit_ups_rd_unpack.sv:101,TEST-008;TEST-009,match,
+REQ-FUNC-014,m_vlsit_ups_rd_path,rtl/common/m_vlsit_ups_rd_path.sv:142,TEST-010;review D2,match,"RTL follows the text; read order is a condition of use, PB-02, DEC-027"
+REQ-FUNC-015,m_vlsit_ups_wr_path,rtl/common/m_vlsit_ups_wr_path.sv:158,TEST-001;TEST-004,match,
+REQ-FUNC-016,m_vlsit_axi3_upsizer,rtl/axi3/m_vlsit_axi3_upsizer.sv:172,TEST-013;TEST-017,match,
+REQ-FUNC-017,m_vlsit_ups_attribute,rtl/common/m_vlsit_ups_attribute.sv:104,TEST-001;assertions 20 to 23,match,
+REQ-FUNC-018,m_vlsit_ups_wr_interleave,rtl/common/m_vlsit_ups_wr_interleave.sv:153,TEST-020;TEST-021;review D1,mismatch,"Follows the order of completion but breaks the cited IHI 0022B 8.5, PB-01"
+REQ-IF-001,m_vlsit_axi4_upsizer,rtl/axi4/m_vlsit_axi4_upsizer.sv:148,TEST-017;port cross-check,match,
+REQ-IF-002,m_vlsit_ups_slice,rtl/common/m_vlsit_ups_slice.sv:73,TEST-005;assertions 1 to 10,match,
+REQ-IF-003,m_vlsit_ups_slice,rtl/common/m_vlsit_ups_slice.sv:56,TEST-016,not verified,"Read only; no structural or formal run, F-04"
+REQ-IF-004,m_vlsit_ups_slice,rtl/common/m_vlsit_ups_slice.sv:94,TEST-011,match,
+REQ-CLK-001,m_vlsit_axi4_upsizer,rtl/axi4/m_vlsit_axi4_upsizer.sv:162,TEST-015,match,One clock by inspection
+REQ-RESET-001,m_vlsit_ups_wr_interleave,rtl/common/m_vlsit_ups_wr_interleave.sv:265,TEST-011,mismatch,"Context accumulation has no reset; safe, F-06"
+REQ-RESET-002,m_vlsit_ups_slice,rtl/common/m_vlsit_ups_slice.sv:95,TEST-011,match,
+REQ-PARAM-001,m_vlsit_ups_attribute,rtl/common/m_vlsit_ups_attribute.sv:42,TEST-012;review ratios 8 to 64,match,
+REQ-PARAM-002,m_vlsit_axi4_upsizer,rtl/axi4/m_vlsit_axi4_upsizer.sv:155,TEST-019,mismatch,"ID width stops at 32 in the AXI4 top, F-03; width 16 not run"
+REQ-PARAM-003,m_vlsit_sfifo_1clk,rtl/common/m_vlsit_sfifo_1clk.sv:98,TEST-010,match,
+REQ-PARAM-004,m_vlsit_axi4_upsizer,rtl/axi4/m_vlsit_axi4_upsizer.sv:30,TEST-015,match,"Not checked, as stated"
+REQ-PARAM-005,m_vlsit_ups_wr_interleave,rtl/common/m_vlsit_ups_wr_interleave.sv:250,TEST-020,match,
+REQ-ERR-001,m_vlsit_ups_rd_unpack,rtl/common/m_vlsit_ups_rd_unpack.sv:97,TEST-009,match,
+REQ-ERR-002,m_vlsit_ups_wr_path,rtl/common/m_vlsit_ups_wr_path.sv:229,TEST-009,match,
+REQ-ERR-003,m_vlsit_ups_wr_path,rtl/common/m_vlsit_ups_wr_path.sv:223,TEST-009,match,
+REQ-ERR-004,m_vlsit_ups_beat_addr,rtl/common/m_vlsit_ups_beat_addr.sv:117,TEST-015,match,"Not detected, as stated"
+REQ-PERF-001,m_vlsit_ups_rd_unpack,rtl/common/m_vlsit_ups_rd_unpack.sv:108,TEST-014;review throughput runs,mismatch,"Met at depth 4; not met at depth 2 with single beats, F-08"
+REQ-PERF-002,m_vlsit_ups_wr_interleave,rtl/common/m_vlsit_ups_wr_interleave.sv:157,TEST-014;review latency runs,match,"Measured by the review; TEST-014 is not in the delivered set, F-04"
+REQ-RTL-001,m_vlsit_axi4_upsizer,rtl/axi4/m_vlsit_axi4_upsizer.sv:154,TEST-015,match,
+REQ-RTL-002,m_vlsit_ups_wr_path,rtl/common/m_vlsit_ups_wr_path.sv:195,TEST-015;lint,match,Lint warnings in F-07; rule checker not run
+REQ-RTL-003,m_vlsit_ups_slice,rtl/common/m_vlsit_ups_slice.sv:107,TEST-015,match,
+REQ-RTL-004,m_vlsit_ups_beat_addr,rtl/common/m_vlsit_ups_beat_addr.sv:87,TEST-022,match,"Reference functions in the testbench; the exhaustive run covers the model only, F-04"
+REQ-VER-001,m_vlsit_ups_rd_unpack,rtl/common/m_vlsit_ups_rd_unpack.sv:141,delivered testbench,mismatch,"Present but does not run as delivered, F-01"
+REQ-VER-002,m_vlsit_axi4_upsizer,rtl/axi4/m_vlsit_axi4_upsizer.sv:154,regression in the review copy,mismatch,"Runs only after repair and no log is delivered, F-01 and F-04"
+REQ-PD-001,m_vlsit_axi4_upsizer,rtl/axi4/m_vlsit_axi4_upsizer.sv:162,inspection of the SDC,match,"No STA run, F-05"
