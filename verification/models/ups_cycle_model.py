@@ -176,6 +176,10 @@ class Upsizer:
         self.word = None       # dict(slots=[labels], resp)
         self.w_stage = None    # AXI3 only: one S beat held between the S side and the contexts
         self.ctxs = []         # AXI3 only: active write contexts (one per interleaved WID)
+        self.awq = []          # AXI3 only: AW issued by the contexts, waiting for the AW slice
+        self.aw_cnt = 0        # AXI3 only: accepted AW not yet given to the AW slice
+        self.aw_ahead = False  # AXI3 only: the AW of the staged beat was issued before the beat
+        self.run = False       # AXI3 only: AWREADY is 0 in the first cycle after the release
         self.aw_sl, self.w_sl, self.b_sl = Slice(), Slice(), Slice()
         self.ar_sl, self.r_sl = Slice(), Slice()
 
@@ -184,14 +188,14 @@ class Upsizer:
         v = {}
         if self.il:
             outstanding = len(self.wq) + len(self.ctxs)
-            v['awready'] = (outstanding < self.depth_w) and self.aw_sl.ready_in()
+            v['awready'] = self.run and outstanding < self.depth_w and self.aw_cnt < self.depth_w
         else:
             v['awready'] = (len(self.wq) < self.depth_w) and self.aw_sl.ready_in()
         v['arready'] = (len(self.rq) < self.depth_r) and self.ar_sl.ready_in()
         head = self.wq[0] if self.wq else None
         v['w_head'] = head
         if self.il:
-            can, ctx, bind = False, None, None
+            can, ctx, bind, issue = False, None, None, None
             st = self.w_stage
             if st:
                 for c in self.ctxs:
@@ -207,7 +211,10 @@ class Upsizer:
                 if txn is not None:
                     idx = ctx['idx'] if ctx else 0
                     can = (not word_last(txn, idx)) or self.w_sl.ready_in()
-            v['w_can'], v['w_ctx'], v['w_bind'] = can, ctx, bind
+                    # the AW leaves when the first M beat of the transaction is complete in the stage
+                    if word_last(txn, idx) and not self.aw_ahead and not (ctx and ctx['aw_sent']):
+                        issue = txn
+            v['w_can'], v['w_ctx'], v['w_bind'], v['aw_issue'] = can, ctx, bind, issue
             v['w_last_word'] = False
             v['wready'] = (self.w_stage is None or can) and (len(self.wq) > 0 or len(self.ctxs) > 0)
         elif head:
@@ -261,7 +268,20 @@ class Upsizer:
             t['id'] = aid
             self.wq.append(t)
             aw_m = dict(t)
-        self.aw_sl.step(aw_hs, aw_m, sink['m_awready'])
+        if self.il:
+            if v['aw_issue'] is not None:
+                self.awq.append(dict(v['aw_issue']))
+                self.aw_ahead = not v['w_can']
+            elif v['w_can']:
+                self.aw_ahead = False
+            given = bool(self.awq) and self.aw_sl.ready_in()
+            self.aw_sl.step(bool(self.awq), self.awq[0] if self.awq else None, sink['m_awready'])
+            if given:
+                self.awq.pop(0)
+            self.aw_cnt += int(aw_hs) - int(given)
+            self.run = True
+        else:
+            self.aw_sl.step(aw_hs, aw_m, sink['m_awready'])
         # --- W
         push, wpay = False, None
         if self.il:
@@ -272,13 +292,14 @@ class Upsizer:
                 else:
                     e = v['w_bind']
                     self.wq.remove(e)
-                    c = dict(id=st['wid'], t=e, idx=0, acc={})
+                    c = dict(id=st['wid'], t=e, idx=0, acc={}, aw_sent=False)
                     self.ctxs.append(c)
                 o = c['t']['orig']
                 addr = beat_addr(o['addr'], o['size'], o['length'], o['burst'], c['idx'])
                 c['acc'][(addr % MB) // SB] = (st['label'], st['strb'])
                 if word_last(c['t'], c['idx']):
                     push = True
+                    c['aw_sent'] = True
                     wpay = self._slot_pay(c['acc'], c['idx'] == o['length'], c['id'])
                     c['acc'] = {}
                 if c['idx'] == o['length']:

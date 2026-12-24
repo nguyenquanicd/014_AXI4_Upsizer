@@ -15,7 +15,10 @@
  *                and accumulation register, and converts its beats as m_vlsit_ups_wr_pack does
  *                (packing or lane steering). An M beat is issued when its M word is complete, with
  *                the WID of the context, so M beats of different contexts come in the order of
- *                completion. The context is released with the last beat of its transaction
+ *                completion. The converted AW of a transaction is kept in its context and is issued
+ *                when its first M beat is complete in the stage, also while the W slice is busy, so
+ *                the M-side AW order is always the order of the first data items (IHI 0022B 8.5).
+ *                The context is released with the last beat of its transaction
  *                (o_txn_done). The context registers other than the valid flags have no reset and
  *                are read only while the flag is 1 (SEQ-04).
  */
@@ -43,6 +46,10 @@ module m_vlsit_ups_wr_interleave #(
   // Parameter values: 1 or more; default is 2.
   // Parameter unit: count
   parameter logic [31:0] PARA_AXI_WR_INTERLEAVE_DEPTH = 2,
+  // Parameter Description: width of the converted AW payload kept until the first M beat.
+  // Parameter values: 1 or more; default is 64.
+  // Parameter unit: bit
+  parameter logic [31:0] PARA_AW_PAYLOAD_W = 64,
   localparam logic [31:0] LPARA_RATIO = PARA_AXI_M_DATA_W / PARA_AXI_S_DATA_W,
   localparam logic [31:0] LPARA_RATIO_LOG2 = $clog2(PARA_AXI_M_DATA_W / PARA_AXI_S_DATA_W),
   localparam logic [31:0] LPARA_S_BYTES_LOG2 = $clog2(PARA_AXI_S_DATA_W / 8),
@@ -65,7 +72,13 @@ module m_vlsit_ups_wr_interleave #(
   input  wire  [2:0]                   i_find_size,
   input  wire  [PARA_AXI_LEN_W-1:0]    i_find_len,
   input  wire  [1:0]                   i_find_burst,
+  input  wire  [PARA_AW_PAYLOAD_W-1:0] i_find_aw,
   output logic                         o_take_en,
+
+  // Manager-side AW, issued when the first M beat of its transaction is complete; always taken
+  // (the write path reserves a place in the AW queue when it accepts the AW)
+  output logic                         o_aw_valid,
+  output logic [PARA_AW_PAYLOAD_W-1:0] o_aw_data,
 
   // Subordinate-side W beat
   input  wire                          i_wvalid,
@@ -104,6 +117,8 @@ module m_vlsit_ups_wr_interleave #(
   logic [LPARA_ADDR_LOW_W-1:0]   reg_ctx_cur_low  [PARA_AXI_WR_INTERLEAVE_DEPTH-1:0];
   logic [PARA_AXI_M_DATA_W-1:0]  reg_ctx_acc_data [PARA_AXI_WR_INTERLEAVE_DEPTH-1:0];
   logic [LPARA_M_STRB_W-1:0]     reg_ctx_acc_strb [PARA_AXI_WR_INTERLEAVE_DEPTH-1:0];
+  logic [PARA_AW_PAYLOAD_W-1:0]  reg_ctx_aw       [PARA_AXI_WR_INTERLEAVE_DEPTH-1:0];
+  logic                          reg_ctx_aw_sent  [PARA_AXI_WR_INTERLEAVE_DEPTH-1:0];
 
   // Internal signal declarations: context search and selection
   logic [PARA_AXI_WR_INTERLEAVE_DEPTH-1:0] w_ctx_match;
@@ -125,6 +140,8 @@ module m_vlsit_ups_wr_interleave #(
   logic [LPARA_ADDR_LOW_W-1:0]   w_sel_cur_low;
   logic [PARA_AXI_M_DATA_W-1:0]  w_sel_acc_data;
   logic [LPARA_M_STRB_W-1:0]     w_sel_acc_strb;
+  logic [PARA_AW_PAYLOAD_W-1:0]  w_sel_aw;
+  logic                          w_sel_aw_sent;
 
   // Internal signal declarations: conversion of the staged beat
   logic [LPARA_RATIO_LOG2-1:0]   w_slot;
@@ -132,6 +149,8 @@ module m_vlsit_ups_wr_interleave #(
   logic                          w_last;
   logic [LPARA_ADDR_LOW_W-1:0]   w_nxt_low;
   logic [LPARA_RATIO-1:0]        w_slot_dec;
+  logic                          reg_stage_aw_sent;
+  logic                          w_first_m;
   logic                          w_proc;
   logic [PARA_AXI_M_DATA_W-1:0]  w_data_merged;
   logic [LPARA_M_STRB_W-1:0]     w_strb_merged;
@@ -148,8 +167,12 @@ module m_vlsit_ups_wr_interleave #(
   assign w_use       = reg_stage_valid & (w_any_match | w_bind);
   assign w_sel_idx   = w_any_match ? w_match_idx : w_free_idx;
 
+  // First M beat of the transaction: it completes an M word and the AW is not issued yet. The
+  // staged beat is the next M beat, so its AW can go ahead while the W slice is busy.
+  assign w_first_m = w_word_last & ~w_sel_aw_sent & ~reg_stage_aw_sent;
+
   // Conversion step: the staged beat is converted when it has its context and, if it completes an
-  // M word, the W slice is ready.
+  // M word, the W slice is ready. The AW channel never stalls it.
   assign w_proc = w_use & (~w_word_last | i_beat_ready);
 
   // S-side ready: the stage is empty or being emptied, and an AW is pending or a context is active.
@@ -161,6 +184,8 @@ module m_vlsit_ups_wr_interleave #(
   assign o_find_id    = reg_stage_id;
   assign o_take_en    = w_proc & ~w_any_match;
   assign o_txn_done   = w_proc & w_last;
+  assign o_aw_valid   = w_use & w_first_m;
+  assign o_aw_data    = w_sel_aw;
   assign o_beat_valid = w_proc & w_word_last;
   assign o_beat_id    = reg_stage_id;
   assign o_beat_data  = w_data_merged;
@@ -198,6 +223,8 @@ module m_vlsit_ups_wr_interleave #(
     w_sel_cur_low  = '0;
     w_sel_acc_data = '0;
     w_sel_acc_strb = '0;
+    w_sel_aw       = i_find_aw;
+    w_sel_aw_sent  = 1'b0;
     if (w_any_match) begin
       w_sel_pack     = reg_ctx_pack[w_match_idx];
       w_sel_addr_low = reg_ctx_addr_low[w_match_idx];
@@ -208,6 +235,8 @@ module m_vlsit_ups_wr_interleave #(
       w_sel_cur_low  = reg_ctx_cur_low[w_match_idx];
       w_sel_acc_data = reg_ctx_acc_data[w_match_idx];
       w_sel_acc_strb = reg_ctx_acc_strb[w_match_idx];
+      w_sel_aw       = reg_ctx_aw[w_match_idx];
+      w_sel_aw_sent  = reg_ctx_aw_sent[w_match_idx];
     end
   end
 
@@ -232,6 +261,17 @@ module m_vlsit_ups_wr_interleave #(
       reg_stage_valid <= 1'b1;
     else if (w_proc)
       reg_stage_valid <= 1'b0;
+  end
+
+  // AW-sent flag of the stage: the AW of the staged beat went ahead of the beat. Control state,
+  // reset to 0, cleared when the beat is converted.
+  always_ff @(posedge i_clk_axi, negedge i_rst_n_axi) begin : p_ff_stage_aw
+    if (!i_rst_n_axi)
+      reg_stage_aw_sent <= 1'b0;
+    else if (w_proc)
+      reg_stage_aw_sent <= 1'b0;
+    else if (o_aw_valid)
+      reg_stage_aw_sent <= 1'b1;
   end
 
   // Stage payload, resetless: used only while reg_stage_valid is 1.
@@ -274,6 +314,8 @@ module m_vlsit_ups_wr_interleave #(
         reg_ctx_cur_low[gen_idx]  <= w_nxt_low;
         reg_ctx_acc_data[gen_idx] <= w_word_last ? '0 : w_data_merged;
         reg_ctx_acc_strb[gen_idx] <= w_word_last ? '0 : w_strb_merged;
+        reg_ctx_aw[gen_idx]       <= w_sel_aw;
+        reg_ctx_aw_sent[gen_idx]  <= w_sel_aw_sent | w_word_last;
       end
     end
   end

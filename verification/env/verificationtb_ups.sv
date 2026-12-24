@@ -1,7 +1,7 @@
 // Testbench of the AXI4 / AXI3 upsizer (verification code, not part of the design file set).
 //
 // Derived from the specification AXI4_Upsizer_Design_Specification.md (REQ-FUNC-001..018, REQ-IF-*, REQ-PARAM-*,
-// REQ-ERR-*, test plan TEST-001..021, assertions SVA-001..009, coverage COV-001..006) and from the AMBA AXI
+// REQ-ERR-*, test plan TEST-001..023, assertions SVA-001..010, coverage COV-001..006) and from the AMBA AXI
 // protocol IHI 0022 (A3.4.1 burst address, A3.4.4 data bus, A3.3 channel order). The RTL is read only for the port
 // names, widths and parameters. Every expected value below comes from the specification.
 //
@@ -300,6 +300,7 @@ module tb_ups #(
   int w_early_pct, w_ilk;
   int aw_first_delay;      // idle cycles before the first AW of a test
   int err_pct;
+  bit m_w_first;           // 1 = the subordinate takes the W data first and the AW only after the last W beat (TEST-023, AXI3)
   bit aw_en, ar_en, w_en, m_hold;      // m_hold = 1 stalls the W, B and R channels of the subordinate (queue full test)
 
   // statistics
@@ -307,6 +308,7 @@ module tb_ups #(
   int cov_class [8];       // 0 packed INCR, 1 packed WRAP >= M, 2 packed WRAP < M, 3 NM-modifiable, 4 narrow, 5 FIXED, 6 locked, 7 WRAP unaligned
   int cov_rerr, cov_berr, cov_pk_rerr;
   int cov_ctx_max;
+  int m_first, m_ooo;      // AXI3: first data items on the M side, and those out of the AW order (SVA-010)
   int cov_skid;
 
   task automatic fail(input string msg);
@@ -679,20 +681,34 @@ module tb_ups #(
   int mawchk, marchk;                   // index of the next AW / AR to compare with the expected attributes
 
   // M AW / AR attribute checker (REQ-FUNC-002..006, 015, 017; SVA-004)
+  bit maw_seen [NT];                    // AXI3: S-side AW already seen on the M side
+  int mk;
   always @(posedge clk) begin : p_mattr
-    if (tb_clr) begin mawchk = 0; marchk = 0; end
+    if (tb_clr) begin
+      mawchk = 0; marchk = 0;
+      for (int q = 0; q < NT; q++) maw_seen[q] = 1'b0;
+    end
     else begin
       if (m_awvalid && m_awready) begin
-        if (mawchk >= awk && !(s_awvalid && s_awready && mawchk == awk)) fail("M AW before the S AW was accepted (REQ-FUNC-014)");
-        else if (mawchk < wgen) begin
-          if (m_awaddr64[63:0] !== amask(wm_addr[mawchk])) fail($sformatf("M AWADDR tx=%0d got %h expected %h (REQ-FUNC-004/005/006)", mawchk, m_awaddr64, wm_addr[mawchk]));
-          if (int'(m_awlen) != wm_len[mawchk]) fail($sformatf("M AWLEN tx=%0d got %0d expected %0d (REQ-FUNC-004/005/006)", mawchk, m_awlen, wm_len[mawchk]));
-          if (int'(m_awsize) != wm_size[mawchk]) fail($sformatf("M AWSIZE tx=%0d got %0d expected %0d (REQ-FUNC-004)", mawchk, m_awsize, wm_size[mawchk]));
-          if (int'(m_awburst) != wm_burst[mawchk]) fail($sformatf("M AWBURST tx=%0d got %0d expected %0d (REQ-FUNC-004/005/006)", mawchk, m_awburst, wm_burst[mawchk]));
-          if (int'(m_awid) != w_id[mawchk] || m_awlock[0] !== w_lock[mawchk][0] || m_awcache !== w_cache[mawchk] || m_awprot !== w_prot[mawchk])
-            fail($sformatf("M AW pass-through fields tx=%0d (REQ-FUNC-015)", mawchk));
-          if (!AXI3 && (m_awqos !== w_qos[mawchk] || m_awregion !== w_region[mawchk])) fail($sformatf("M AWQOS/AWREGION tx=%0d (REQ-FUNC-015)", mawchk));
-          if (AXI3 && m_awlock !== 2'(w_lock[mawchk])) fail($sformatf("M AWLOCK tx=%0d (REQ-FUNC-015)", mawchk));
+        // AXI3: AW of different IDs may leave in another order (REQ-FUNC-014); the reference is the oldest S-side AW
+        // of the same ID that was not seen yet
+        mk = mawchk;
+        if (AXI3) begin
+          mk = NT;
+          for (int q = 0; q < awk; q++) if (!maw_seen[q] && w_id[q] == int'(m_awid)) begin mk = q; break; end
+          if (mk == NT) fail("M AW with no accepted S AW of its ID (REQ-FUNC-014)");
+          else maw_seen[mk] = 1'b1;
+        end
+        if (!AXI3 && mk >= awk && !(s_awvalid && s_awready && mk == awk)) fail("M AW before the S AW was accepted (REQ-FUNC-014)");
+        else if (mk < wgen) begin
+          if (m_awaddr64[63:0] !== amask(wm_addr[mk])) fail($sformatf("M AWADDR tx=%0d got %h expected %h (REQ-FUNC-004/005/006)", mk, m_awaddr64, wm_addr[mk]));
+          if (int'(m_awlen) != wm_len[mk]) fail($sformatf("M AWLEN tx=%0d got %0d expected %0d (REQ-FUNC-004/005/006)", mk, m_awlen, wm_len[mk]));
+          if (int'(m_awsize) != wm_size[mk]) fail($sformatf("M AWSIZE tx=%0d got %0d expected %0d (REQ-FUNC-004)", mk, m_awsize, wm_size[mk]));
+          if (int'(m_awburst) != wm_burst[mk]) fail($sformatf("M AWBURST tx=%0d got %0d expected %0d (REQ-FUNC-004/005/006)", mk, m_awburst, wm_burst[mk]));
+          if (int'(m_awid) != w_id[mk] || m_awlock[0] !== w_lock[mk][0] || m_awcache !== w_cache[mk] || m_awprot !== w_prot[mk])
+            fail($sformatf("M AW pass-through fields tx=%0d (REQ-FUNC-015)", mk));
+          if (!AXI3 && (m_awqos !== w_qos[mk] || m_awregion !== w_region[mk])) fail($sformatf("M AWQOS/AWREGION tx=%0d (REQ-FUNC-015)", mk));
+          if (AXI3 && m_awlock !== 2'(w_lock[mk])) fail($sformatf("M AWLOCK tx=%0d (REQ-FUNC-015)", mk));
         end
         mawchk = mawchk + 1;
       end
@@ -713,12 +729,23 @@ module tb_ups #(
     end
   end
 
+  // W bursts completed and AW accepted per ID on the M side (used by the W-first mode)
+  int mwl_cnt [IDN];  int maw_acc [IDN];
+  always @(posedge clk) begin : p_wfcnt
+    if (tb_clr) for (int q = 0; q < IDN; q++) begin mwl_cnt[q] = 0; maw_acc[q] = 0; end
+    else begin
+      if (m_wvalid && m_wready && m_wlast) mwl_cnt[int'(m_wid)] = mwl_cnt[int'(m_wid)] + 1;
+      if (m_awvalid && m_awready) maw_acc[int'(m_awid)] = maw_acc[int'(m_awid)] + 1;
+    end
+  end
+
   // random READY of the M-side request channels
   logic m_awready_r, m_arready_r, m_wready_r;
   always @(posedge clk) begin
     if (tb_clr) begin m_awready <= 1'b0; m_arready <= 1'b0; m_wready_r <= 1'b0; end
     else begin
-      m_awready <= pct(m_awrdy_pct);
+      if (m_w_first) m_awready <= m_awvalid && !m_awready && (mwl_cnt[int'(m_awid)] > maw_acc[int'(m_awid)]);
+      else m_awready <= pct(m_awrdy_pct);
       m_arready <= pct(m_arrdy_pct);
       m_wready_r <= !m_hold && pct(m_wrdy_pct);
     end
@@ -747,7 +774,8 @@ module tb_ups #(
   logic m_can_take;
   always_comb begin
     m_can_take = 1'b0;
-    if (!AXI3) m_can_take = (mlo < maw_cnt);
+    if (m_w_first) m_can_take = 1'b1;
+    else if (!AXI3) m_can_take = (mlo < maw_cnt);
     else m_can_take = (mcur[int'(m_wid)] >= 0) || (find_unbound(int'(m_wid)) >= 0);
   end
   assign m_wready = m_wready_r & m_can_take;
@@ -755,41 +783,56 @@ module tb_ups #(
   // B queue
   int bq_id [NT*2];  int bq_resp [NT*2];  int bq_head, bq_tail;
 
+  // W beats taken and not yet written: a beat waits here only in the W-first mode, until its AW is known
+  logic [ID_W+1+MB+M_W-1:0] wfq [$];
+
   always @(posedge clk) begin : p_mw
     int ctx, n, l, wi;
     bit [63:0] b, basew;
+    logic [ID_W-1:0] q_id;  logic q_last;  logic [MB-1:0] q_strb;  logic [M_W-1:0] q_data;
     if (tb_clr) begin
       mlo = 0;
       for (wi = 0; wi < IDN; wi++) mcur[wi] = -1;
       bq_head = 0; bq_tail = 0;
-    end else if (m_wvalid && m_wready) begin
-      wi = int'(m_wid);
-      if (!AXI3) ctx = mlo;
-      else begin
-        ctx = mcur[wi];
-        if (ctx < 0) begin
-          ctx = find_unbound(wi);
-          maw_bound[ctx] = 1'b1;
-          mcur[wi] = ctx;
-        end
-      end
-      if (ctx < 0 || ctx >= maw_cnt) fail("M W beat without AW");
-      else begin
-        n = maw_beat[ctx];
-        b = baddr(maw_addr[ctx], maw_size[ctx], maw_burst[ctx], maw_len[ctx], n);
-        basew = (b / 64'(MB)) * 64'(MB);
-        for (l = 0; l < MB; l++)
-          if (m_wstrb[l]) mmem[basew + 64'(l)] = m_wdata[l*8 +: 8];
-        if (m_wlast !== (n == maw_len[ctx])) fail($sformatf("M WLAST tx=%0d beat=%0d (REQ-FUNC-009, SVA-005)", ctx, n));
-        maw_beat[ctx] = n + 1;
-        if (n == maw_len[ctx]) begin
-          maw_done[ctx] = 1'b1;
-          if (AXI3) mcur[wi] = -1;
-          bq_id[bq_tail] = maw_id[ctx];
-          bq_resp[bq_tail] = pct(err_pct) ? (pct(50) ? 2 : 3) : 0;
-          bq_tail = bq_tail + 1;
-          if (!AXI3) mlo = mlo + 1;
-          else while (mlo < maw_cnt && maw_done[mlo]) mlo = mlo + 1;
+      wfq.delete();
+    end else begin
+      if (m_wvalid && m_wready) wfq.push_back({m_wid, m_wlast, m_wstrb, m_wdata});
+      while (wfq.size() > 0) begin
+        {q_id, q_last, q_strb, q_data} = wfq[0];
+        wi = int'(q_id);
+        if (!AXI3) ctx = (mlo < maw_cnt) ? mlo : -1;
+        else ctx = (mcur[wi] >= 0) ? mcur[wi] : find_unbound(wi);
+        if (ctx < 0 && m_w_first) break;                // the AW comes later
+        void'(wfq.pop_front());
+        if (ctx < 0) fail("M W beat without AW");
+        else begin
+          if (AXI3 && mcur[wi] < 0) begin
+            // first data item of the transaction: every older M AW has its first data item (SVA-010, IHI 0022B 8.5)
+            m_first = m_first + 1;
+            for (l = mlo; l < ctx; l++) if (!maw_bound[l]) begin
+              m_ooo = m_ooo + 1;
+              fail($sformatf("first M W beat of WID %0d before the one of the older AWID %0d (REQ-FUNC-014, SVA-010)", wi, maw_id[l]));
+              break;
+            end
+            maw_bound[ctx] = 1'b1;
+            mcur[wi] = ctx;
+          end
+          n = maw_beat[ctx];
+          b = baddr(maw_addr[ctx], maw_size[ctx], maw_burst[ctx], maw_len[ctx], n);
+          basew = (b / 64'(MB)) * 64'(MB);
+          for (l = 0; l < MB; l++)
+            if (q_strb[l]) mmem[basew + 64'(l)] = q_data[l*8 +: 8];
+          if (q_last !== (n == maw_len[ctx])) fail($sformatf("M WLAST tx=%0d beat=%0d (REQ-FUNC-009, SVA-005)", ctx, n));
+          maw_beat[ctx] = n + 1;
+          if (n == maw_len[ctx]) begin
+            maw_done[ctx] = 1'b1;
+            if (AXI3) mcur[wi] = -1;
+            bq_id[bq_tail] = maw_id[ctx];
+            bq_resp[bq_tail] = pct(err_pct) ? (pct(50) ? 2 : 3) : 0;
+            bq_tail = bq_tail + 1;
+            if (!AXI3) mlo = mlo + 1;
+            else while (mlo < maw_cnt && maw_done[mlo]) mlo = mlo + 1;
+          end
         end
       end
     end
@@ -879,7 +922,7 @@ module tb_ups #(
     s_rready_pct = 100; s_bready_pct = 100;
     m_awrdy_pct = 100; m_wrdy_pct = 100; m_arrdy_pct = 100; m_bvalid_pct = 100; m_rvalid_pct = 100;
     w_early_pct = 0; w_ilk = 1; err_pct = 0; aw_first_delay = 0;
-    aw_en = 1; ar_en = 1; w_en = 1; m_hold = 0;
+    aw_en = 1; ar_en = 1; w_en = 1; m_hold = 0; m_w_first = 0;
   endtask
 
   task automatic clear_state();
@@ -1094,6 +1137,17 @@ module tb_ups #(
     end_test("TEST-021");
   endtask
 
+  task automatic t_aw_after_w();                   // TEST-023 (AXI3)
+    int i;
+    begin_test("TEST-023 AXI3 AW accepted after the last W beat");
+    m_w_first = 1; w_ilk = IL_DEPTH;
+    // a long transaction that is not packed, and more single-beat transactions than the IP holds: the AW of the long one is
+    // accepted only after its last W beat, so a W path that waits for the AW channel stops here
+    add_w(1, wa(0), 15, LSB, 1, CNOM, 0);
+    for (i = 0; i < WR_DEPTH + 3; i++) add_w(2 + i, wa(MB * 16 * (1 + i)), 0, LSB, 1, CNOM, 0);
+    end_test("TEST-023");
+  endtask
+
   task automatic t_random(input int nb);           // TEST-001, TEST-012, TEST-013, TEST-019, TEST-020
     int b, i, tw, tr;
     string nm;
@@ -1146,6 +1200,7 @@ module tb_ups #(
     $display("coverage COV-005 error responses: R beats %0d, B %0d", cov_rerr, cov_berr);
     if (AXI3) $display("coverage COV-006 AXI3 contexts: max active %0d, beats that switch transaction %0d, 2 contexts %0d, 3 contexts %0d, 4 or more %0d",
                        cov_ctx_max, cov_switch, cov_ctx_hist[2], cov_ctx_hist[3], cov_ctx_hist[4]);
+    if (AXI3) $display("first data items on the M side %0d, out of the AW order %0d (SVA-010)", m_first, m_ooo);
     $display("tests run %0d, failed %0d, check failures %0d", tests_run, tests_fail, err_cnt);
     $display("assertion failures: %0d, assertions never exercised: %0d", tot_bad, never);
     if (err_cnt == 0 && tot_bad == 0 && never == 0 && tests_fail == 0) $display("PASS tb_ups");
@@ -1169,7 +1224,7 @@ module tb_ups #(
              PROFILE, S_W, M_W, ADDR_W, ID_W, WR_DEPTH, RD_DEPTH, IL_DEPTH, seed, tsel);
     err_cnt = 0; tests_run = 0; tests_fail = 0;
     for (i_rep = 0; i_rep < 8; i_rep++) cov_class[i_rep] = 0;
-    cov_rerr = 0; cov_berr = 0; cov_ctx_max = 0; cov_switch = 0;
+    cov_rerr = 0; cov_berr = 0; cov_ctx_max = 0; cov_switch = 0; m_first = 0; m_ooo = 0;
     for (i_rep = 0; i_rep < 5; i_rep++) cov_ctx_hist[i_rep] = 0;
     tb_clr = 1'b1;
     set_defaults();
@@ -1186,6 +1241,7 @@ module tb_ups #(
       t_queue_full();
       t_reset_mid();
       if (AXI3) t_interleave();
+      if (AXI3) t_aw_after_w();
     end
     if (tsel == "all" || tsel == "random") t_random(nbatch_run);
     report();

@@ -11,11 +11,14 @@
  *                (m_vlsit_sfifo_1clk) and the packer m_vlsit_ups_wr_pack (AXI4); 1 = pending store
  *                and the write contexts of m_vlsit_ups_wr_interleave with WID interleave (AXI3),
  *                where the outstanding count of the write path counts an AW from its acceptance to
- *                the last conversion of its data. An AW is accepted when the store has room and the
- *                AW slice is ready (REQ-PARAM-003). The write data go through the W slice and the
- *                write response through the B slice. Every channel is registered by a slice (REQ-
- *                RTL-002). The IDs of the AXI4 profile have no WID: the W ID input is not used when
- *                PARA_AXI_WR_INTERLEAVE_EN is 0 and the W ID output is 0.
+ *                the last conversion of its data. An AW is accepted when the store has room and, in
+ *                the AXI4 path, the AW slice is ready (REQ-PARAM-003). In the AXI3 path the
+ *                converted AW is stored and is issued with the first M beat of its transaction,
+ *                through a queue that holds it while the AW slice is busy, so a slow AWREADY
+ *                never stops the write data. The write data go through the W slice and the write
+ *                response through the B slice. Every channel is registered by a slice
+ *                (REQ-RTL-002). The IDs of the AXI4 profile have no WID: the W ID input is not used
+ *                when PARA_AXI_WR_INTERLEAVE_EN is 0 and the W ID output is 0.
  */
 `timescale 1ns/1ps
 
@@ -138,6 +141,8 @@ module m_vlsit_ups_wr_path #(
   logic                           w_store_full;
   logic                           w_aw_slice_ready;
   logic                           w_aw_acc;
+  logic [LPARA_AW_W-1:0]          w_aw_conv;
+  logic                           w_aw_slice_valid;
   logic [LPARA_AW_W-1:0]          w_aw_slice_in;
   logic [LPARA_AW_W-1:0]          w_aw_slice_out;
   logic                           w_wbeat_valid;
@@ -154,13 +159,11 @@ module m_vlsit_ups_wr_path #(
   // length, burst). The M-side address bits above the low bits are not stored.
   assign w_entry = {w_aw_pack, i_s_aw_addr[LPARA_ADDR_LOW_W-1:0], i_s_aw_size, i_s_aw_len, i_s_aw_burst};
 
-  // AW slice payload: the converted attributes and the fields that pass unchanged.
-  assign w_aw_slice_in = {i_s_aw_id, w_aw_addr, w_aw_len, w_aw_size, w_aw_burst, i_s_aw_lock, i_s_aw_cache, i_s_aw_prot, i_s_aw_qos, i_s_aw_region};
+  // Converted AW: the converted attributes and the fields that pass unchanged.
+  assign w_aw_conv = {i_s_aw_id, w_aw_addr, w_aw_len, w_aw_size, w_aw_burst, i_s_aw_lock, i_s_aw_cache, i_s_aw_prot, i_s_aw_qos, i_s_aw_region};
 
-  // AW acceptance: the store has room and the slice is ready. The slice takes the AW in the same
-  // cycle as the store (it is offered only when the store has room).
-  assign o_s_aw_ready = ~w_store_full & w_aw_slice_ready;
-  assign w_aw_acc     = i_s_aw_valid & o_s_aw_ready;
+  // AW acceptance. The ready is set per write data path below.
+  assign w_aw_acc = i_s_aw_valid & o_s_aw_ready;
 
   // Output mapping of the AW slice, the W slice and the B slice.
   assign {o_m_aw_id, o_m_aw_addr, o_m_aw_len, o_m_aw_size, o_m_aw_burst, o_m_aw_lock, o_m_aw_cache, o_m_aw_prot, o_m_aw_qos, o_m_aw_region} = w_aw_slice_out;
@@ -197,7 +200,7 @@ module m_vlsit_ups_wr_path #(
   ) u_aw_slice (
     .i_clk_axi   (i_clk_axi),
     .i_rst_n_axi (i_rst_n_axi),
-    .i_valid     (i_s_aw_valid & ~w_store_full),
+    .i_valid     (w_aw_slice_valid),
     .i_data      (w_aw_slice_in),
     .o_ready     (w_aw_slice_ready),
     .o_valid     (o_m_aw_valid),
@@ -247,6 +250,12 @@ module m_vlsit_ups_wr_path #(
     // Head entry fields.
     assign {w_head_pack, w_head_addr_low, w_head_size, w_head_len, w_head_burst} = w_head_entry;
 
+    // AW acceptance: the queue has room and the slice is ready. The slice takes the AW in the same
+    // cycle as the queue (it is offered only when the queue has room).
+    assign o_s_aw_ready     = ~w_store_full & w_aw_slice_ready;
+    assign w_aw_slice_valid = i_s_aw_valid & ~w_store_full;
+    assign w_aw_slice_in    = w_aw_conv;
+
     // The AXI4 profile has no WID: the M-side W ID is 0.
     assign w_wbeat_id = '0;
 
@@ -294,12 +303,24 @@ module m_vlsit_ups_wr_path #(
   end else begin : gen_interleave
     // AXI3 write data path: pending store of the AW not yet bound, write contexts, and the count of
     // the AW in flight (accepted and not fully converted).
+    logic                         reg_run;
+    logic [LPARA_CNT_W-1:0]       reg_aw_cnt;
+    logic                         w_ctx_aw_valid;
+    logic [LPARA_AW_W-1:0]        w_ctx_aw;
+    logic                         w_awq_empty;
+    logic [LPARA_AW_W-1:0]        w_awq_data;
+    logic                         w_awq_push;
+    logic                         w_unused_awq_full;
+    logic [LPARA_CNT_W-1:0]       w_unused_awq_count;
+    logic                         w_awq_pop;
+    logic                         w_aw_issued;
     logic [LPARA_CNT_W-1:0]       reg_out_cnt;
     logic [LPARA_CNT_W-1:0]       w_pend_count;
     logic                         w_pend_any;
     logic [PARA_AXI_ID_W-1:0]     w_find_id;
     logic                         w_find_hit;
     logic [LPARA_ENTRY_W-1:0]     w_find_entry;
+    logic [LPARA_AW_W-1:0]        w_find_aw;
     logic                         w_take_en;
     logic                         w_txn_done;
     logic                         w_find_pack;
@@ -312,8 +333,23 @@ module m_vlsit_ups_wr_path #(
     assign {w_find_pack, w_find_addr_low, w_find_size, w_find_len, w_find_burst} = w_find_entry;
     assign w_pend_any = |w_pend_count;
 
-    // The store is full when the AW in flight reach the outstanding depth.
-    assign w_store_full = (reg_out_cnt == $bits(reg_out_cnt)'(PARA_AXI_WR_OUTSTANDING_DEPTH));
+    // The store is full when the AW in flight, or the AW not yet given to the AW slice, reach the
+    // outstanding depth. The second limit reserves a place in the AW queue for every accepted AW.
+    assign w_store_full = (reg_out_cnt == $bits(reg_out_cnt)'(PARA_AXI_WR_OUTSTANDING_DEPTH)) |
+                          (reg_aw_cnt == $bits(reg_aw_cnt)'(PARA_AXI_WR_OUTSTANDING_DEPTH));
+
+    // AW acceptance: the store has room. The run flag keeps the ready at 0 in reset and in the
+    // first cycle after the release (REQ-IF-004). The M side is not involved: the AW waits in the
+    // store.
+    assign o_s_aw_ready = reg_run & ~w_store_full;
+
+    // Run flag: control state, reset to 0.
+    always_ff @(posedge i_clk_axi, negedge i_rst_n_axi) begin : p_ff_run
+      if (!i_rst_n_axi)
+        reg_run <= 1'b0;
+      else
+        reg_run <= 1'b1;
+    end
 
     // Outstanding count: one more for an accepted AW, one less when the data of a transaction is
     // fully converted. Control state, reset to 0.
@@ -324,20 +360,52 @@ module m_vlsit_ups_wr_path #(
         reg_out_cnt <= reg_out_cnt + $bits(reg_out_cnt)'(w_aw_acc) - $bits(reg_out_cnt)'(w_txn_done);
     end
 
+    // AW issue: an AW from the contexts goes to the AW slice at once when the queue is empty and
+    // the slice is ready, otherwise into the queue. The oldest AW always goes first.
+    assign w_aw_slice_valid = ~w_awq_empty | w_ctx_aw_valid;
+    assign w_aw_slice_in    = w_awq_empty ? w_ctx_aw : w_awq_data;
+    assign w_aw_issued      = w_aw_slice_valid & w_aw_slice_ready;
+    assign w_awq_pop        = w_aw_issued & ~w_awq_empty;
+    assign w_awq_push       = w_ctx_aw_valid & ~(w_awq_empty & w_aw_slice_ready);
+
+    // Count of the accepted AW not yet given to the AW slice. Control state, reset to 0.
+    always_ff @(posedge i_clk_axi, negedge i_rst_n_axi) begin : p_ff_aw_cnt
+      if (!i_rst_n_axi)
+        reg_aw_cnt <= '0;
+      else
+        reg_aw_cnt <= reg_aw_cnt + $bits(reg_aw_cnt)'(w_aw_acc) - $bits(reg_aw_cnt)'(w_aw_issued);
+    end
+
+    // AW queue: never full on a push, because reg_aw_cnt limits the AW that can reach it.
+    m_vlsit_sfifo_1clk #(
+      .PARA_SFIFO_DEPTH  (PARA_AXI_WR_OUTSTANDING_DEPTH),
+      .PARA_SFIFO_DATA_W (LPARA_AW_W)
+    ) u_aw_queue (
+      .i_clk_fifo   (i_clk_axi),
+      .i_rst_n_fifo (i_rst_n_axi),
+      .i_wr_en      (w_awq_push),
+      .i_wr_data    (w_ctx_aw),
+      .o_full       (w_unused_awq_full),
+      .i_rd_en      (w_awq_pop),
+      .o_rd_data    (w_awq_data),
+      .o_empty      (w_awq_empty),
+      .o_count      (w_unused_awq_count)
+    );
+
     // Pending store: the AW that no write context has taken yet, searched by ID, oldest first.
     m_vlsit_ups_pending #(
       .PARA_AXI_ID_W        (PARA_AXI_ID_W),
       .PARA_PENDING_DEPTH   (PARA_AXI_WR_OUTSTANDING_DEPTH),
-      .PARA_PENDING_ENTRY_W (LPARA_ENTRY_W)
+      .PARA_PENDING_ENTRY_W (LPARA_AW_W + LPARA_ENTRY_W)
     ) u_wr_pending (
       .i_clk_axi    (i_clk_axi),
       .i_rst_n_axi  (i_rst_n_axi),
       .i_push_en    (w_aw_acc),
       .i_push_id    (i_s_aw_id),
-      .i_push_entry (w_entry),
+      .i_push_entry ({w_aw_conv, w_entry}),
       .i_find_id    (w_find_id),
       .o_find_hit   (w_find_hit),
-      .o_find_entry (w_find_entry),
+      .o_find_entry ({w_find_aw, w_find_entry}),
       .i_take_en    (w_take_en),
       .o_count      (w_pend_count)
     );
@@ -348,7 +416,8 @@ module m_vlsit_ups_wr_path #(
       .PARA_AXI_M_DATA_W           (PARA_AXI_M_DATA_W),
       .PARA_AXI_ID_W               (PARA_AXI_ID_W),
       .PARA_AXI_LEN_W              (PARA_AXI_LEN_W),
-      .PARA_AXI_WR_INTERLEAVE_DEPTH (PARA_AXI_WR_INTERLEAVE_DEPTH)
+      .PARA_AXI_WR_INTERLEAVE_DEPTH (PARA_AXI_WR_INTERLEAVE_DEPTH),
+      .PARA_AW_PAYLOAD_W            (LPARA_AW_W)
     ) u_wr_interleave (
       .i_clk_axi       (i_clk_axi),
       .i_rst_n_axi     (i_rst_n_axi),
@@ -360,7 +429,10 @@ module m_vlsit_ups_wr_path #(
       .i_find_size     (w_find_size),
       .i_find_len      (w_find_len),
       .i_find_burst    (w_find_burst),
+      .i_find_aw       (w_find_aw),
       .o_take_en       (w_take_en),
+      .o_aw_valid      (w_ctx_aw_valid),
+      .o_aw_data       (w_ctx_aw),
       .i_wvalid        (i_s_w_valid),
       .i_wid           (i_s_w_id),
       .i_wdata         (i_s_w_data),

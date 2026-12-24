@@ -2,7 +2,8 @@
 
 Run: UPS_S=32 UPS_M=128 python check_interleave.py [n_txn] [seed] [depth]   (exit code 0 when no error)
 The manager interleaves the data of up to `depth` transactions with different WID values; the downstream
-memory model accepts interleaved M-side data (it matches the WID of each M beat with the M AW).
+memory model accepts interleaved M-side data (it matches the WID of each M beat with the M AW). The first M beat of
+every transaction has to come in the order of the M AW (IHI 0022B 8.5).
 """
 import os
 import random
@@ -87,6 +88,12 @@ def main():
                 offer = (i, beats[i][nxt_beat[i]])
         wv = offer is not None
         sink = dict(m_awready=rnd.random() < 0.8, m_wready=rnd.random() < 0.8, m_arready=True, s_bready=True, s_rready=True)
+        # the downstream takes a W beat only when it has the AW
+        if u.w_sl.v:
+            known = {x['id'] for x in m_aw}
+            if u.aw_sl.v and sink['m_awready']:
+                known.add(u.aw_sl.d['id'])
+            sink['m_wready'] = sink['m_wready'] and u.w_sl.d['wid'] in known
         mbv = bool(b_pending) and cyc >= b_pending[0]
         inp = dict(awvalid=awv, arvalid=False, wvalid=wv, m_bvalid=mbv, m_rvalid=False,
                    aw=(dict(txns[pa], id=txns[pa]['id']) if awv else None), ar=None,
@@ -106,6 +113,8 @@ def main():
             if e is None:
                 errors.append('M W beat with WID %s has no M AW at cycle %d' % (beat['wid'], cyc))
             else:
+                if e['bi'] == 0 and any(x['bi'] == 0 for x in m_aw[:m_aw.index(e)]):
+                    errors.append('first M beat of WID %s out of the M AW order at cycle %d' % (beat['wid'], cyc))
                 t = e['t']
                 a = beat_addr(t['addr'], t['size'], t['len'], t['burst'], e['bi'])
                 nb = 1 << t['size']
@@ -143,7 +152,7 @@ def main():
         if hs['mb_hs']:
             b_pending.pop(0)
         cyc += 1
-        if pa == len(txns) and all(finished) and not b_pending and not u.b_sl.v and not u.w_sl.v and not u.aw_sl.v and not m_aw and u.w_stage is None:
+        if pa == len(txns) and all(finished) and not b_pending and not u.b_sl.v and not u.w_sl.v and not u.aw_sl.v and not u.awq and not m_aw and u.w_stage is None:
             break
     else:
         errors.append('timeout (deadlock) after %d cycles' % cyc)

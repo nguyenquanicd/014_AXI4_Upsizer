@@ -1,7 +1,7 @@
 # Verification of the AXI4 / AXI3 upsizer
 
-Testbench written from `../AXI4_Upsizer_Design_Specification.md` (REQ-FUNC, REQ-IF, REQ-PARAM, REQ-ERR, TEST-001..021,
-SVA-001..009, COV-001..006) and from AMBA AXI (IHI 0022). The RTL was read only for port names, widths and parameters.
+Testbench written from `../AXI4_Upsizer_Design_Specification.md` (REQ-FUNC, REQ-IF, REQ-PARAM, REQ-ERR, TEST-001..023,
+SVA-001..010, COV-001..006) and from AMBA AXI (IHI 0022). The RTL was read only for port names, widths and parameters.
 Simulator: Verilator 5 (`--binary --timing`), the OSS CAD Suite of the machine.
 
 | File | Content |
@@ -9,7 +9,7 @@ Simulator: Verilator 5 (`--binary --timing`), the OSS CAD Suite of the machine.
 | `tb_ups.sv` | Testbench: AXI manager on the S side, AXI subordinate with a byte memory on the M side, reference functions of the specification, golden memory, scoreboard, directed and random tests |
 | `ups_axi_chk.sv` | 33 protocol assertions, instantiated on the S interface and on the M interface (hit and failure counters) |
 | `vlsit_run_sim.py` | `regress` (all configurations and seeds) and `one <config>`; logs in `logs/` |
-| `vlsit_mutants.py` | 17 bugs injected on a copy of the RTL; result in `logs/mutation_result.md` |
+| `vlsit_mutants.py` | 20 bugs injected on a copy of the RTL; result in `logs/mutation_result.md` |
 
 ## Run
 
@@ -36,10 +36,12 @@ A run passes when the last lines are `assertion failures: 0, assertions never ex
 - B response equal to the M-side response in the order received (REQ-FUNC-011).
 - Order (REQ-FUNC-014), W after AW (REQ-FUNC-010 for the AXI4 top; REQ-FUNC-018 one-beat stage for the AXI3 top),
   outstanding limit (REQ-PARAM-003), READY and VALID low in reset and READY low in the first cycle after the release (REQ-IF-004).
+- AXI3: the first M-side W beat of every transaction comes in the order of the M-side AW (REQ-FUNC-014, SVA-010, IHI 0022B 8.5). The M-side AW
+  attributes are compared per AWID, because AW of different IDs may leave in another order than they arrived.
 - 33 AXI assertions per interface (handshake stability, VALID hold, no X, encodings, 4KB, WRAP, WLAST and RLAST position, B after
   AW and the last W beat, reset). The run fails when an assertion fails or never fires.
 
-Directed tests: TEST-002, 003, 004, 005 (and 005b), 006, 007, 009, 010, 011, 021 (AXI3). Random: TEST-001, 012, 013, 019, 020
+Directed tests: TEST-002, 003, 004, 005 (and 005b), 006, 007, 009, 010, 011, 021 and 023 (AXI3). Random: TEST-001, 012, 013, 019, 020
 (four batches with different delay and error settings, with `+SEED`).
 
 ## Not done
