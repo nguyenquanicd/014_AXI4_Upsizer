@@ -3,17 +3,14 @@
   python vlsit_mutants.py [--only 1,2,3]
 
 The delivered RTL is never changed: the RTL, the library files and the verification folder are copied to a temporary tree,
-one bug is injected, and the simulation of the configuration is run in the copy. The result goes to logs/mutation_result.md.
+one bug is injected, and the simulation of the configuration is run in the copy. The result goes to
+../sim/logs/mutation_result.md.
 """
 import argparse, os, re, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-IP = os.path.abspath(os.path.join(HERE, '..'))
-ROOT = os.path.abspath(os.path.join(IP, '..'))
-
-LIB = [os.path.join('000_Common', 'rtl_lib', 'm_vlsit_tie.sv'),
-       os.path.join('000_Common', 'rtl_cells', 'VLSIT_CELL_TIEH.sv'),
-       os.path.join('000_Common', 'rtl_cells', 'VLSIT_CELL_TIEL.sv')]
+sys.path.insert(0, HERE)
+from vlsit_run_sim import VERIF, IP, ROOT, LOGS, LIB  # noqa: E402
 
 # id, config, file (relative to 014_AXI4_Upsizer/rtl), old text, new text, requirement the bug breaks
 M = [
@@ -67,16 +64,16 @@ def run(m, tmp):
     for f in LIB:
         os.makedirs(os.path.dirname(os.path.join(base, f)), exist_ok=True)
         shutil.copy(os.path.join(ROOT, f), os.path.join(base, f))
-    shutil.copytree(HERE, os.path.join(base, '014_AXI4_Upsizer', 'verification'), ignore=shutil.ignore_patterns('build', 'logs', '__pycache__'))
+    shutil.copytree(VERIF, os.path.join(base, '014_AXI4_Upsizer', 'verification'), ignore=shutil.ignore_patterns('sim', '__pycache__'))
     path = os.path.join(base, '014_AXI4_Upsizer', 'rtl', rel)
     text = open(path, encoding='utf-8').read()
     if text.count(old) != 1:
         return 'ERROR', 'pattern found %d times' % text.count(old)
     open(path, 'w', encoding='utf-8', newline='\n').write(text.replace(old, new))
-    r = subprocess.run([sys.executable, os.path.join(base, '014_AXI4_Upsizer', 'verification', 'vlsit_run_sim.py'), 'one', cfg, '--seed', '1'],
+    r = subprocess.run([sys.executable, os.path.join(base, '014_AXI4_Upsizer', 'verification', 'tests', 'vlsit_run_sim.py'), 'one', cfg, '--seed', '1'],
                        capture_output=True, text=True)
     out = r.stdout + r.stderr
-    logf = os.path.join(base, '014_AXI4_Upsizer', 'verification', 'logs', 'regress_%s_seed1.log' % cfg)
+    logf = os.path.join(base, '014_AXI4_Upsizer', 'verification', 'sim', 'logs', 'regress_%s_seed1.log' % cfg)
     if os.path.exists(logf):
         out += os.linesep + open(logf, encoding='utf-8', errors='replace').read()
     shutil.rmtree(work, ignore_errors=True)
@@ -108,8 +105,8 @@ def main():
         print('mutant %-3d %-9s %s | %s' % (m[0], res, m[5], info[:150]))
         rows.append((m, res, info))
     shutil.rmtree(tmp, ignore_errors=True)
-    os.makedirs(os.path.join(HERE, 'logs'), exist_ok=True)
-    with open(os.path.join(HERE, 'logs', 'mutation_result.md'), 'w', encoding='utf-8') as f:
+    os.makedirs(LOGS, exist_ok=True)
+    with open(os.path.join(LOGS, 'mutation_result.md'), 'w', encoding='utf-8') as f:
         f.write('# Injected bugs\n\n| Bug | Configuration | File | Requirement broken | Result | First check that fired |\n|---|---|---|---|---|---|\n')
         for m, res, info in rows:
             f.write('| %d | %s | %s | %s | %s | %s |\n' % (m[0], m[1], m[2], m[5], res, info.replace('|', '/')))

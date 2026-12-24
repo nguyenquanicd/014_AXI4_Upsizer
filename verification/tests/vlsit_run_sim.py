@@ -3,16 +3,26 @@
   python vlsit_run_sim.py regress [--seeds 1,2,3] [--only name,name]   configurations of section 4 of the specification
   python vlsit_run_sim.py one <config> [--seed N] [--test directed|random|all] [--vcd file]
 
-Logs go to logs/. The exit status is non-zero when a run fails.
+The testbench is ../env/tb_ups.sv, the RTL list is rtl/filelist.f. Logs and builds go to ../sim/logs and ../sim/build.
+Environment: OSS_CAD_SUITE (Verilator) and, on Windows, VLSIT_MSYS (g++ and make). The exit status is non-zero when a run fails.
 """
 import argparse, os, shutil, subprocess, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-IP = os.path.abspath(os.path.join(HERE, '..'))
-LOGS = os.path.join(HERE, 'logs')
-BUILD = os.path.join(HERE, 'build')
+VERIF = os.path.dirname(HERE)
+IP = os.path.dirname(VERIF)
+ROOT = os.path.dirname(IP)
+SIM = os.path.join(VERIF, 'sim')
+LOGS = os.path.join(SIM, 'logs')
+BUILD = os.path.join(SIM, 'build')
 SUITE = os.environ.get('OSS_CAD_SUITE', r'C:\Tools\oss-cad-suite')
-MSYS = os.environ.get('VLSIT_MSYS', os.path.join(os.path.expanduser('~'), 'Tools', 'msys64'))
+MSYS_DIRS = [os.path.join(os.path.expanduser('~'), 'Tools', 'msys64'), r'C:\msys64']
+MSYS = os.environ.get('VLSIT_MSYS') or next((d for d in MSYS_DIRS if os.path.isdir(d)), MSYS_DIRS[0])
+
+# shared cells of 000_Common used by the tops; rtl/filelist.f lists only the files of this IP
+LIB = [os.path.join('000_Common', 'rtl_cells', 'VLSIT_CELL_TIEH.sv'),
+       os.path.join('000_Common', 'rtl_cells', 'VLSIT_CELL_TIEL.sv'),
+       os.path.join('000_Common', 'rtl_lib', 'm_vlsit_tie.sv')]
 
 # configuration name -> (profile folder, parameter overrides of the testbench)
 CONFIGS = {
@@ -44,13 +54,18 @@ def verilator():
 
 
 def rtl_files(profile):
-    fl = os.path.join(IP, 'rtl', profile, 'filelist.f')
-    base = os.path.dirname(fl)
-    out = []
-    for l in open(fl):
-        l = l.strip()
-        if l and not l.startswith('//') and not l.startswith('+'):
-            out.append(os.path.normpath(os.path.join(base, l)))
+    """Library cells and the files of rtl/filelist.f, without the top of the other profile."""
+    base = os.path.join(IP, 'rtl')
+    other = {'axi3': 'axi4/', 'axi4': 'axi3/'}[profile]
+    out = [os.path.join(ROOT, f) for f in LIB]
+    with open(os.path.join(base, 'filelist.f'), encoding='utf-8') as f:
+        for l in f:
+            l = l.strip()
+            if l and not l.startswith(('#', '//', '+', other)):
+                out.append(os.path.normpath(os.path.join(base, l)))
+    missing = [p for p in out if not os.path.exists(p)]
+    if missing:
+        sys.exit('RTL file not found: ' + ', '.join(missing))
     return out
 
 
@@ -66,9 +81,9 @@ def build(name):
     if os.name == 'nt':
         cmd += ['-CFLAGS', '-D_GLIBCXX_USE_CXX11_ABI=0']
     cmd += ['-G%s=%s' % (k, v) for k, v in params.items()]
-    cmd += rtl_files(profile) + [os.path.join(HERE, 'ups_axi_chk.sv'), os.path.join(HERE, 'tb_ups.sv')]
+    cmd += rtl_files(profile) + [os.path.join(HERE, 'ups_axi_chk.sv'), os.path.join(VERIF, 'env', 'tb_ups.sv')]
     os.makedirs(LOGS, exist_ok=True)
-    r = subprocess.run(cmd, capture_output=True, text=True, env=env(), cwd=HERE)
+    r = subprocess.run(cmd, capture_output=True, text=True, env=env(), cwd=SIM)
     open(os.path.join(LOGS, 'build_%s.log' % name), 'w').write(r.stdout + r.stderr)
     if r.returncode or not os.path.exists(exe):
         print('BUILD FAILED', name)
@@ -81,7 +96,7 @@ def run(name, exe, seed, test='all', vcd=None):
     args = [exe, '+SEED=%d' % seed, '+TEST=%s' % test]
     if vcd:
         args.append('+VCD=%s' % vcd)
-    r = subprocess.run(args, capture_output=True, text=True, env=env(), cwd=HERE, timeout=3600)
+    r = subprocess.run(args, capture_output=True, text=True, env=env(), cwd=SIM, timeout=3600)
     out = r.stdout + r.stderr
     path = os.path.join(LOGS, 'regress_%s_seed%d.log' % (name, seed))
     open(path, 'w').write(out)
@@ -110,7 +125,7 @@ def main():
         exe = build(n)
         for s in [int(x) for x in a.seeds.split(',')]:
             ok, out = run(n, exe, s, a.test)
-            print('%-10s seed %-3d %s' % (n, s, 'PASS' if ok else 'FAIL (see logs/regress_%s_seed%d.log)' % (n, s)))
+            print('%-10s seed %-3d %s' % (n, s, 'PASS' if ok else 'FAIL (see sim/logs/regress_%s_seed%d.log)' % (n, s)))
             good &= ok
     sys.exit(0 if good else 1)
 

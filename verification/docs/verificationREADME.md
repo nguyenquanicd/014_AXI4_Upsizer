@@ -1,17 +1,19 @@
 # Verification of the AXI4 / AXI3 upsizer
 
-Testbench written from `../AXI4_Upsizer_Design_Specification.md` (REQ-FUNC, REQ-IF, REQ-PARAM, REQ-ERR, TEST-001..023,
+Testbench written from `../../spec/AXI4_Upsizer_Design_Specification.md` (REQ-FUNC, REQ-IF, REQ-PARAM, REQ-ERR, TEST-001..023,
 SVA-001..010, COV-001..006) and from AMBA AXI (IHI 0022). The RTL was read only for port names, widths and parameters.
 Simulator: Verilator 5 (`--binary --timing`), the OSS CAD Suite of the machine.
 
 | File | Content |
 |---|---|
-| `tb_ups.sv` | Testbench: AXI manager on the S side, AXI subordinate with a byte memory on the M side, reference functions of the specification, golden memory, scoreboard, directed and random tests |
-| `ups_axi_chk.sv` | 33 protocol assertions, instantiated on the S interface and on the M interface (hit and failure counters) |
-| `vlsit_run_sim.py` | `regress` (all configurations and seeds) and `one <config>`; logs in `logs/` |
-| `vlsit_mutants.py` | 20 bugs injected on a copy of the RTL; result in `logs/mutation_result.md` |
+| `env/tb_ups.sv` | Testbench: AXI manager on the S side, AXI subordinate with a byte memory on the M side, reference functions of the specification, golden memory, scoreboard, directed and random tests |
+| `tests/ups_axi_chk.sv` | 33 protocol assertions, instantiated on the S interface and on the M interface (hit and failure counters) |
+| `tests/vlsit_run_sim.py` | `regress` (all configurations and seeds) and `one <config>`; logs in `sim/logs/`, builds in `sim/build/` |
+| `tests/vlsit_mutants.py` | 20 bugs injected on a copy of the RTL; result in `sim/logs/mutation_result.md` |
 
 ## Run
+
+From `verification/tests/`:
 
 ```
 python vlsit_run_sim.py regress --seeds 1,2,3
@@ -19,7 +21,8 @@ python vlsit_run_sim.py one axi3_il4 --seed 5 --vcd waves.vcd
 python vlsit_mutants.py
 ```
 
-On Windows run from PowerShell (the runner puts `msys64\ucrt64\bin` in front of PATH for the C++ build).
+On Windows run from PowerShell (the runner puts `msys64\ucrt64\bin` in front of PATH for the C++ build; it looks for
+`~/Tools/msys64` and `C:\msys64`, or set `VLSIT_MSYS`). `OSS_CAD_SUITE` selects the Verilator installation.
 A run passes when the last lines are `assertion failures: 0, assertions never exercised: 0` and `PASS tb_ups`.
 
 ## Configurations (specification section 4)
