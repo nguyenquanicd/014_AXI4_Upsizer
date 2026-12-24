@@ -22,8 +22,8 @@
 | Low | 6 |
 | Waivable | 0 |
 | Fixable | 8 |
-| Engineer confirmed | 0 |
-| Pending confirmation | 12 |
+| Engineer confirmed | 12 |
+| Pending confirmation | 0 |
 
 The severity rows count the findings (F) only. Potential bugs by severity: High 2, Medium 0, Low 1. Scores are in `scorecard.md`.
 
@@ -220,18 +220,18 @@ The severity rows count the findings (F) only. Potential bugs by severity: High 
 
 | ID | Severity | Title | Evidence | Proposed verdict | Engineer Confirmation | Engineer | Date | Resolution |
 |---|---|---|---|---|---|---|---|---|
-| F-01 | Medium | The outstanding depth example does not cover the stated latency | line 86 (FEAT-006), line 156 (REQ-PARAM-003), line 401 | fix | Pending |  |  |  |
-| F-02 | Medium | No clock, technology, area or power target | line 624, lines 628 to 630, line 918 (TBD-001) | fix | Pending |  |  |  |
-| F-03 | Medium | The test plan cannot reach its own coverage | line 721 (TEST-019), line 741 (COV-002), lines 416 to 422, line 713 (TEST-014) | fix | Pending |  |  |  |
-| F-04 | Low | Parameter ranges disagree | line 155 (REQ-PARAM-002), line 400, line 916 (DEC-025), lines 397 to 398 | fix | Pending |  |  |  |
-| F-05 | Low | WLAST and RLAST have two definitions | line 136 (REQ-FUNC-008), line 140 (REQ-FUNC-012), line 917 (DEC-026) | fix | Pending |  |  |  |
-| F-06 | Low | The AXI3 write latency is wrong in the performance table | line 633 (PERF-002), line 164 (REQ-PERF-002) | fix | Pending |  |  |  |
-| F-07 | Low | Reset text does not match the handshake rules | line 382, line 137 (REQ-FUNC-010), line 592 (MEM-007) | fix | Pending |  |  |  |
-| F-08 | Low | Smaller contradictions in the text | line 121 and line 886 (issue F), line 653 and line 669 (tie), line 129 (REQ-FUNC-001), line 312, line 671 | fix | Pending |  |  |  |
-| F-09 | Low | A WRAP of exactly one M word is not packed when unaligned | line 133 (REQ-FUNC-005), line 906 (DEC-015) | none | Pending |  |  |  |
-| PB-01 | High | Order of completion contradicts the AXI3 rule for first data items | REQ-FUNC-018 (line 146), section 10.4 (line 578), TEST-021 (line 719), DEP-004 (line 891) | fix | Pending |  |  |  |
-| PB-02 | High | The M side permits read reordering that the IP cannot handle | REQ-FUNC-014 (line 142), ASM-002 (line 880), ERR-004 (line 616) | fix | Pending |  |  |  |
-| PB-03 | Low | Two different answers for a W beat that arrives before its AW | REQ-FUNC-018 (line 146), section 6.3 (line 354), ERR-006 (line 618), ASM-003 (line 881), TEST-021 (line 719) | fix | Pending |  |  |  |
+| F-01 | Medium | The outstanding depth example does not cover the stated latency | line 86 (FEAT-006), line 156 (REQ-PARAM-003), line 401 | fix | Update specification | Nguyen Quan | 2026-12-25 | Open: state the depth rule and add the depth condition to REQ-PERF-001 |
+| F-02 | Medium | No clock, technology, area or power target | line 624, lines 628 to 630, line 918 (TBD-001) | fix | Need more info | Nguyen Quan | 2026-12-25 | Open: technology and clock target needed from the SoC owner (TBD-001) |
+| F-03 | Medium | The test plan cannot reach its own coverage | line 721 (TEST-019), line 741 (COV-002), lines 416 to 422, line 713 (TEST-014) | fix | Update specification | Nguyen Quan | 2026-12-25 | Open: add ratios 8 to 64, ID width 16, AXI3 latency and a 256-beat burst to the test plan; first-item order done (TEST-023, SVA-010) |
+| F-04 | Low | Parameter ranges disagree | line 155 (REQ-PARAM-002), line 400, line 916 (DEC-025), lines 397 to 398 | fix | Update specification | Nguyen Quan | 2026-12-25 | Open: correct the ID, S and M width ranges |
+| F-05 | Low | WLAST and RLAST have two definitions | line 136 (REQ-FUNC-008), line 140 (REQ-FUNC-012), line 917 (DEC-026) | fix | Update specification | Nguyen Quan | 2026-12-25 | Open: LAST is generated, the input is not used (DEC-026) |
+| F-06 | Low | The AXI3 write latency is wrong in the performance table | line 633 (PERF-002), line 164 (REQ-PERF-002) | fix | Update specification | Nguyen Quan | 2026-12-25 | Done: PERF-002 corrected in commit ae1ca02 |
+| F-07 | Low | Reset text does not match the handshake rules | line 382, line 137 (REQ-FUNC-010), line 592 (MEM-007) | fix | Update specification | Nguyen Quan | 2026-12-25 | Open: correct the READY text and the reset of MEM-007 |
+| F-08 | Low | Smaller contradictions in the text | line 121 and line 886 (issue F), line 653 and line 669 (tie), line 129 (REQ-FUNC-001), line 312, line 671 | fix | Update specification | Nguyen Quan | 2026-12-25 | Open: correct source, tie-off, read bytes and M-side WREADY text; file list text done in commit f9e1351 |
+| F-09 | Low | A WRAP of exactly one M word is not packed when unaligned | line 133 (REQ-FUNC-005), line 906 (DEC-015) | none | Waive | Nguyen Quan | 2026-12-25 | Function is correct, only slower; confirmed decision DEC-015 |
+| PB-01 | High | Order of completion contradicts the AXI3 rule for first data items | REQ-FUNC-018 (line 146), section 10.4 (line 578), TEST-021 (line 719), DEP-004 (line 891) | fix | Update specification | Nguyen Quan | 2026-12-25 | Done: DEC-028, commit ae1ca02 |
+| PB-02 | High | The M side permits read reordering that the IP cannot handle | REQ-FUNC-014 (line 142), ASM-002 (line 880), ERR-004 (line 616) | fix | Update specification | Nguyen Quan | 2026-12-25 | Done: condition of use DEC-027, commit 3777100; not detected by the hardware |
+| PB-03 | Low | Two different answers for a W beat that arrives before its AW | REQ-FUNC-018 (line 146), section 6.3 (line 354), ERR-006 (line 618), ASM-003 (line 881), TEST-021 (line 719) | fix | Update specification | Nguyen Quan | 2026-12-25 | Open: split ERR-006; a late AW waits and recovers |
 
 ### F-01 The outstanding depth example does not cover the stated latency
 

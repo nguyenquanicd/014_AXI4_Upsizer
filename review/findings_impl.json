@@ -10,10 +10,10 @@
    "verdict": "fix RTL",
    "root_cause": "The delivered verification does not run",
    "traced": true,
-   "engineer_confirmation": "Pending",
-   "engineer": "",
-   "date": "",
-   "resolution": ""
+   "engineer_confirmation": "Fix RTL",
+   "engineer": "Nguyen Quan",
+   "date": "2026-12-25",
+   "resolution": "Partly done: runner and file names fixed in commit f9e1351; open: make verify in the Makefile"
   },
   {
    "id": "F-02",
@@ -23,10 +23,10 @@
    "verdict": "fix RTL",
    "root_cause": "The RTL file list does not elaborate",
    "traced": true,
-   "engineer_confirmation": "Pending",
-   "engineer": "",
-   "date": "",
-   "resolution": ""
+   "engineer_confirmation": "Fix RTL",
+   "engineer": "Nguyen Quan",
+   "date": "2026-12-25",
+   "resolution": "Open: add the tie module and the tie cells to rtl/filelist.f"
   },
   {
    "id": "F-03",
@@ -36,10 +36,10 @@
    "verdict": "fix RTL",
    "root_cause": "ID width above 32 breaks only the AXI4 top",
    "traced": true,
-   "engineer_confirmation": "Pending",
-   "engineer": "",
-   "date": "",
-   "resolution": ""
+   "engineer_confirmation": "Update document",
+   "engineer": "Nguyen Quan",
+   "date": "2026-12-25",
+   "resolution": "Open: state the ID width range 1 to 32 (DEC-025)"
   },
   {
    "id": "F-04",
@@ -49,10 +49,10 @@
    "verdict": "fix RTL",
    "root_cause": "Evidence for several requirements is missing",
    "traced": true,
-   "engineer_confirmation": "Pending",
-   "engineer": "",
-   "date": "",
-   "resolution": ""
+   "engineer_confirmation": "Fix RTL",
+   "engineer": "Nguyen Quan",
+   "date": "2026-12-25",
+   "resolution": "Open: add the missing tests and evidence; no RTL change expected"
   },
   {
    "id": "F-05",
@@ -62,10 +62,10 @@
    "verdict": "fix RTL",
    "root_cause": "No clock target and no timing result",
    "traced": true,
-   "engineer_confirmation": "Pending",
-   "engineer": "",
-   "date": "",
-   "resolution": ""
+   "engineer_confirmation": "Need more info",
+   "engineer": "Nguyen Quan",
+   "date": "2026-12-25",
+   "resolution": "Open: technology and clock target needed from the SoC owner (TBD-001)"
   },
   {
    "id": "F-06",
@@ -75,10 +75,10 @@
    "verdict": "fix RTL",
    "root_cause": "AXI3 context accumulation registers have no reset",
    "traced": true,
-   "engineer_confirmation": "Pending",
-   "engineer": "",
-   "date": "",
-   "resolution": ""
+   "engineer_confirmation": "Update document",
+   "engineer": "Nguyen Quan",
+   "date": "2026-12-25",
+   "resolution": "Open: MEM-007 to say that only the valid flags are reset; RTL kept"
   },
   {
    "id": "F-07",
@@ -88,10 +88,10 @@
    "verdict": "fix RTL",
    "root_cause": "Lint warnings remain",
    "traced": true,
-   "engineer_confirmation": "Pending",
-   "engineer": "",
-   "date": "",
-   "resolution": ""
+   "engineer_confirmation": "Fix RTL",
+   "engineer": "Nguyen Quan",
+   "date": "2026-12-25",
+   "resolution": "Open: remove the remaining lint warnings; LAST inputs stay (DEC-026)"
   },
   {
    "id": "F-08",
@@ -101,10 +101,10 @@
    "verdict": "fix RTL",
    "root_cause": "One beat per cycle is not reached at depth 2 with single-beat transactions",
    "traced": true,
-   "engineer_confirmation": "Pending",
-   "engineer": "",
-   "date": "",
-   "resolution": ""
+   "engineer_confirmation": "Update document",
+   "engineer": "Nguyen Quan",
+   "date": "2026-12-25",
+   "resolution": "Open: add the depth condition to REQ-PERF-001; RTL kept"
   },
   {
    "id": "PB-01",
@@ -114,10 +114,10 @@
    "verdict": "fix RTL",
    "root_cause": "AXI3: the first data items on the M side can leave out of AW order",
    "traced": true,
-   "engineer_confirmation": "Pending",
-   "engineer": "",
-   "date": "",
-   "resolution": ""
+   "engineer_confirmation": "Fix RTL",
+   "engineer": "Nguyen Quan",
+   "date": "2026-12-25",
+   "resolution": "Done: DEC-028, commit ae1ca02; regression 42 of 42 pass"
   },
   {
    "id": "PB-02",
@@ -127,10 +127,10 @@
    "verdict": "fix HAS",
    "root_cause": "Read data returned out of AR order is corrupted without an error",
    "traced": true,
-   "engineer_confirmation": "Pending",
-   "engineer": "",
-   "date": "",
-   "resolution": ""
+   "engineer_confirmation": "Update document",
+   "engineer": "Nguyen Quan",
+   "date": "2026-12-25",
+   "resolution": "Done: condition of use DEC-027, commit 3777100; RTL kept, not detected by the hardware"
   }
  ]
 }

@@ -22,8 +22,8 @@
 | Low | 4 |
 | Waivable | 0 |
 | Fixable | 8 |
-| Engineer confirmed | 0 |
-| Pending confirmation | 10 |
+| Engineer confirmed | 10 |
+| Pending confirmation | 0 |
 
 The severity rows count the findings (F) only. Potential bugs by severity: High 2, Medium 0, Low 0. Scores are in `scorecard.md`.
 
@@ -236,16 +236,16 @@ assign o_aw_send = w_proc & w_first_m;                         // to the AW slic
 
 | ID | Severity | Title | Evidence | Proposed verdict | Engineer Confirmation | Engineer | Date | Resolution |
 |---|---|---|---|---|---|---|---|---|
-| F-01 | High | The delivered verification does not run | `verification/tests/verificationvlsit_run_sim.py:11`, `verification/tests/verificationvlsit_run_sim.py:47`, `verification/tests/verificationvlsit_run_sim.py:69`, `Makefile:19-40` | fix | Pending |  |  |  |
-| F-02 | Medium | The RTL file list does not elaborate | `rtl/filelist.f:4-15`, `rtl/axi3/m_vlsit_axi3_upsizer.sv:157`, `rtl/axi4/m_vlsit_axi4_upsizer.sv:154` | fix | Pending |  |  |  |
-| F-03 | Low | ID width above 32 breaks only the AXI4 top | `rtl/axi4/m_vlsit_axi4_upsizer.sv:154-159`, `rtl/axi4/m_vlsit_axi4_upsizer.sv:32` | fix | Pending |  |  |  |
-| F-04 | Medium | Evidence for several requirements is missing | `spec/AXI4_Upsizer_Design_Specification.md:713-721`, `spec/AXI4_Upsizer_Design_Specification.md:740-744`, `README.md:7` | fix | Pending |  |  |  |
-| F-05 | Medium | No clock target and no timing result | `sdc/m_vlsit_axi_upsizer.sdc:9-16`, `spec/AXI4_Upsizer_Design_Specification.md:918` | fix | Pending |  |  |  |
-| F-06 | Low | AXI3 context accumulation registers have no reset | `rtl/common/m_vlsit_ups_wr_interleave.sv:265-278`, `spec/AXI4_Upsizer_Design_Specification.md:592` | fix | Pending |  |  |  |
-| F-07 | Low | Lint warnings remain | `rtl/common/m_vlsit_ups_pending.sv:126`, `rtl/common/m_vlsit_ups_wr_path.sv:266`, `rtl/axi3/m_vlsit_axi3_upsizer.sv:206` | fix | Pending |  |  |  |
-| F-08 | Low | One beat per cycle is not reached at depth 2 with single-beat transactions | `rtl/common/m_vlsit_ups_rd_path.sv:146`, `rtl/common/m_vlsit_ups_rd_unpack.sv:103`, `spec/AXI4_Upsizer_Design_Specification.md:163` | fix | Pending |  |  |  |
-| PB-01 | High | AXI3: the first data items on the M side can leave out of AW order | `m_vlsit_ups_wr_interleave.sv:153`, `m_vlsit_ups_wr_interleave.sv:164` | fix | Pending |  |  |  |
-| PB-02 | High | Read data returned out of AR order is corrupted without an error | `m_vlsit_ups_rd_unpack.sv:94`, `m_vlsit_ups_rd_unpack.sv:141`, `m_vlsit_ups_rd_path.sv:142` | fix | Pending |  |  |  |
+| F-01 | High | The delivered verification does not run | `verification/tests/verificationvlsit_run_sim.py:11`, `verification/tests/verificationvlsit_run_sim.py:47`, `verification/tests/verificationvlsit_run_sim.py:69`, `Makefile:19-40` | fix | Fix RTL | Nguyen Quan | 2026-12-25 | Partly done: runner and file names fixed in commit f9e1351; open: make verify in the Makefile |
+| F-02 | Medium | The RTL file list does not elaborate | `rtl/filelist.f:4-15`, `rtl/axi3/m_vlsit_axi3_upsizer.sv:157`, `rtl/axi4/m_vlsit_axi4_upsizer.sv:154` | fix | Fix RTL | Nguyen Quan | 2026-12-25 | Open: add the tie module and the tie cells to rtl/filelist.f |
+| F-03 | Low | ID width above 32 breaks only the AXI4 top | `rtl/axi4/m_vlsit_axi4_upsizer.sv:154-159`, `rtl/axi4/m_vlsit_axi4_upsizer.sv:32` | fix | Update document | Nguyen Quan | 2026-12-25 | Open: state the ID width range 1 to 32 (DEC-025) |
+| F-04 | Medium | Evidence for several requirements is missing | `spec/AXI4_Upsizer_Design_Specification.md:713-721`, `spec/AXI4_Upsizer_Design_Specification.md:740-744`, `README.md:7` | fix | Fix RTL | Nguyen Quan | 2026-12-25 | Open: add the missing tests and evidence; no RTL change expected |
+| F-05 | Medium | No clock target and no timing result | `sdc/m_vlsit_axi_upsizer.sdc:9-16`, `spec/AXI4_Upsizer_Design_Specification.md:918` | fix | Need more info | Nguyen Quan | 2026-12-25 | Open: technology and clock target needed from the SoC owner (TBD-001) |
+| F-06 | Low | AXI3 context accumulation registers have no reset | `rtl/common/m_vlsit_ups_wr_interleave.sv:265-278`, `spec/AXI4_Upsizer_Design_Specification.md:592` | fix | Update document | Nguyen Quan | 2026-12-25 | Open: MEM-007 to say that only the valid flags are reset; RTL kept |
+| F-07 | Low | Lint warnings remain | `rtl/common/m_vlsit_ups_pending.sv:126`, `rtl/common/m_vlsit_ups_wr_path.sv:266`, `rtl/axi3/m_vlsit_axi3_upsizer.sv:206` | fix | Fix RTL | Nguyen Quan | 2026-12-25 | Open: remove the remaining lint warnings; LAST inputs stay (DEC-026) |
+| F-08 | Low | One beat per cycle is not reached at depth 2 with single-beat transactions | `rtl/common/m_vlsit_ups_rd_path.sv:146`, `rtl/common/m_vlsit_ups_rd_unpack.sv:103`, `spec/AXI4_Upsizer_Design_Specification.md:163` | fix | Update document | Nguyen Quan | 2026-12-25 | Open: add the depth condition to REQ-PERF-001; RTL kept |
+| PB-01 | High | AXI3: the first data items on the M side can leave out of AW order | `m_vlsit_ups_wr_interleave.sv:153`, `m_vlsit_ups_wr_interleave.sv:164` | fix | Fix RTL | Nguyen Quan | 2026-12-25 | Done: DEC-028, commit ae1ca02; regression 42 of 42 pass |
+| PB-02 | High | Read data returned out of AR order is corrupted without an error | `m_vlsit_ups_rd_unpack.sv:94`, `m_vlsit_ups_rd_unpack.sv:141`, `m_vlsit_ups_rd_path.sv:142` | fix | Update document | Nguyen Quan | 2026-12-25 | Done: condition of use DEC-027, commit 3777100; RTL kept, not detected by the hardware |
 
 ### F-01 The delivered verification does not run
 
