@@ -12,6 +12,8 @@ Simulator: Verilator 5 (`--binary --timing`), the OSS CAD Suite of the machine.
 | `tests/vlsit_mutants.py` | 22 bugs injected on a copy of the RTL; result in `sim/logs/mutation_result.md`; the exit status is non-zero when a bug is not caught |
 | `tests/vlsit_lint.py`, `tests/vlsit_lint.vlt` | Verilator `-Wall` lint of both tops with `rtl/filelist.f` on five parameter sets; the exceptions and their reasons |
 | `tests/vlsit_comb_path.py` | TEST-016: no combinational path from an input to an output, on the flattened Yosys netlist, with a self-test |
+| `tests/vlsit_equiv.py` | Equivalence of the full tops with the RTL of an older git revision (`--ref`), 7 configurations and a self-test |
+| `tests/vlsit_depth.py` | Logic depth of both tops in gate levels, for section 13.2 of the specification; an estimate, not a timing result |
 | `docs/regression_report.md` | Result, tool version, latency, throughput and coverage of the last complete regression |
 
 ## Run
@@ -21,6 +23,8 @@ From `verification/tests/`:
 ```
 python vlsit_lint.py
 python vlsit_comb_path.py
+python vlsit_equiv.py --ref 7ff078b
+python vlsit_depth.py
 python vlsit_run_sim.py regress --seeds 1,2,3 --jobs 3
 python vlsit_run_sim.py one axi3_il4 --seed 5 --vcd waves.vcd
 python vlsit_mutants.py
@@ -65,5 +69,5 @@ Directed tests: TEST-002, 003, 004, 005 (and 005b), 006, 007, 009, 010, 011, 012
 
 - WF-001..WF-013 waveform evidence (`waveforms_sim`, R-033) is not produced; the directed tests reproduce the scenarios but not the
   exact cycle pattern of the figures.
-- No formal proof and no synthesis, timing or area run (no technology or clock target yet, TBD-001). TEST-016 is a structural analysis.
+- No formal proof of the assertions and no synthesis, timing or area run (no technology or clock target yet, TBD-001). TEST-016 is a structural analysis.
 - ID widths above 16 are not simulated (ID width 32 is linted only).

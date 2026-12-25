@@ -17,7 +17,8 @@ README này dẫn tới các tài liệu đặc tả chính và giải thích ch
 ## Block diagrams and key figures / Sơ đồ khối và hình chính
 
 - [figures/axi_upsizer_block_diagram.drawio](figures/axi_upsizer_block_diagram.drawio) — Editable block or architecture diagram. / Sơ đồ khối hoặc kiến trúc có thể chỉnh sửa.
-- `figures/` contains 15 rendered SVG/PNG asset(s) and 13 waveform JSON/HTML source(s), when present. / `figures/` có 15 hình SVG/PNG đã render và 13 nguồn waveform JSON/HTML, nếu có.
+- `figures/upsizer_fsm_*.drawio` — Editable state diagrams of the write packer, the AXI3 write context and the read unpacker. / Sơ đồ trạng thái có thể chỉnh sửa của write packer, write context AXI3 và read unpacker.
+- `figures/` contains 18 rendered SVG/PNG asset(s) and 13 waveform JSON source(s). / `figures/` có 18 hình SVG/PNG đã render và 13 nguồn waveform JSON.
 
 ## Other important directories / Thư mục quan trọng khác
 

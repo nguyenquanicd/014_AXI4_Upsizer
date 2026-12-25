@@ -1,0 +1,70 @@
+{
+  "page_name": "FSM_WR_PACK",
+  "out_name": "upsizer_fsm_wr_pack.drawio",
+  "function": "write packer",
+  "initial": "WR-IDLE",
+  "reset": {
+    "signal": "i_rst_n_axi",
+    "active_level": "low"
+  },
+  "state_pattern": "^[A-Z][A-Z0-9-]*$",
+  "states": [
+    {
+      "name": "WR-IDLE",
+      "conditional_exit": true,
+      "hold_conditions": [
+        "no AW accepted"
+      ]
+    },
+    {
+      "name": "WR-ACC",
+      "conditional_exit": true,
+      "hold_conditions": [
+        "queue not empty"
+      ]
+    }
+  ],
+  "transitions": [
+    {
+      "src": "WR-IDLE",
+      "dst": "WR-IDLE",
+      "label": "no AW accepted"
+    },
+    {
+      "src": "WR-IDLE",
+      "dst": "WR-ACC",
+      "label": "AW accepted"
+    },
+    {
+      "src": "WR-ACC",
+      "dst": "WR-ACC",
+      "label": "queue not empty"
+    },
+    {
+      "src": "WR-ACC",
+      "dst": "WR-IDLE",
+      "label": "last beat, queue empties"
+    }
+  ],
+  "condition_aliases": [
+    {
+      "label": "no AW accepted",
+      "expression": "!w_aw_acc"
+    },
+    {
+      "label": "AW accepted",
+      "expression": "w_aw_acc"
+    },
+    {
+      "label": "queue not empty",
+      "expression": "!(o_head_pop && o_count == 1 && !w_aw_acc)"
+    },
+    {
+      "label": "last beat, queue empties",
+      "expression": "o_head_pop && o_count == 1 && !w_aw_acc"
+    }
+  ],
+  "layout": {
+    "margin": 160
+  }
+}

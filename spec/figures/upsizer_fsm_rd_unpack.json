@@ -1,0 +1,70 @@
+{
+  "page_name": "FSM_RD_UNPACK",
+  "out_name": "upsizer_fsm_rd_unpack.drawio",
+  "function": "read unpacker",
+  "initial": "RD-IDLE",
+  "reset": {
+    "signal": "i_rst_n_axi",
+    "active_level": "low"
+  },
+  "state_pattern": "^[A-Z][A-Z0-9-]*$",
+  "states": [
+    {
+      "name": "RD-IDLE",
+      "conditional_exit": true,
+      "hold_conditions": [
+        "no M beat accepted"
+      ]
+    },
+    {
+      "name": "RD-UNPACK",
+      "conditional_exit": true,
+      "hold_conditions": [
+        "word not finished or reload"
+      ]
+    }
+  ],
+  "transitions": [
+    {
+      "src": "RD-IDLE",
+      "dst": "RD-IDLE",
+      "label": "no M beat accepted"
+    },
+    {
+      "src": "RD-IDLE",
+      "dst": "RD-UNPACK",
+      "label": "M beat accepted"
+    },
+    {
+      "src": "RD-UNPACK",
+      "dst": "RD-UNPACK",
+      "label": "word not finished or reload"
+    },
+    {
+      "src": "RD-UNPACK",
+      "dst": "RD-IDLE",
+      "label": "word finished, no new M beat"
+    }
+  ],
+  "condition_aliases": [
+    {
+      "label": "no M beat accepted",
+      "expression": "!w_load"
+    },
+    {
+      "label": "M beat accepted",
+      "expression": "w_load"
+    },
+    {
+      "label": "word not finished or reload",
+      "expression": "!w_word_done || w_load"
+    },
+    {
+      "label": "word finished, no new M beat",
+      "expression": "w_word_done && !w_load"
+    }
+  ],
+  "layout": {
+    "margin": 160
+  }
+}

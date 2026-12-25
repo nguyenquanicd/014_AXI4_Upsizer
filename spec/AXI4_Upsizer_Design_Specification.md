@@ -215,7 +215,7 @@ The IP has one write path and one read path that share the attribute converter, 
 
 ![Figure 5-1. Block diagram of the AXI4 upsizer](figures/axi_upsizer_block_diagram.svg)
 
-*Figure 5-1. Block diagram of the AXI4 upsizer: the top frame with the write path and the read path; the AXI3 top has the same blocks. Source: `figures/axi_upsizer_block_diagram.drawio` (draw.io, VLSIT library, drawn by `vlsit_spec_diagram.py` from `figures/axi_upsizer_diagram_spec.json`). The frame is the top module, the blocks are its instances, each connector is one interface with its mnemonic, and the two tables under the diagram in the source file describe the blocks and the interfaces.*
+*Figure 5-1. Block diagram of the AXI4 upsizer: the top frame with the write path and the read path; the AXI3 top has the same blocks. Source: `figures/axi_upsizer_block_diagram.drawio` (draw.io, VLSIT library, drawn by `vlsit_spec_diagram.py` from `figures/axi_upsizer_block_diagram.json`). The frame is the top module, the blocks are its instances, each connector is one interface with its mnemonic, and the two tables under the diagram in the source file describe the blocks and the interfaces.*
 
 ### 5.3 Transaction and dataflow
 
@@ -454,13 +454,44 @@ Bit and byte numbering follow AXI: byte n of a data bus is bits [8n+7:8n]; WSTRB
 
 ### 10.1 Modes and state transitions
 
+The RTL has no enumerated state register. The behavior is held in valid flags and queue flags; the three controllers below show it as states. Each figure has its transition conditions in RTL signal names in the CONDITION_MAPPING tab of its draw.io file and in its JSON source. All three use the clock i_clk_axi and the reset i_rst_n_axi.
+
+**Write packer** (`m_vlsit_ups_wr_pack` with its queue, AXI4 top). It converts the W beats of the oldest accepted AW. The state is the empty flag of the write queue.
+
+![Figure 10-1. States of the write packer](figures/upsizer_fsm_wr_pack.svg)
+
+*Figure 10-1. States of the write packer. Source: `figures/upsizer_fsm_wr_pack.json` and `.drawio`.*
+
 | Mode/state | Entry condition | Behavior | Exit condition | Outputs / side effects |
 |---|---|---|---|---|
 | WR-IDLE | Reset, or the last W beat of the previous transaction accepted and no entry in the write queue | The packer waits for a queue entry; S-side WREADY = 0 | The write queue is not empty | None |
 | WR-ACC | The write queue is not empty | S beats are accepted and placed in slots; an M beat is issued at the end of each M word | The last S beat of the transaction is accepted | The queue entry is released at the same edge; the next entry, if any, is the head in the next cycle, so WR-ACC continues without a bubble |
+
+An AW accepted in the cycle of the last W beat has priority: the queue does not become empty and the state stays WR-ACC.
+
+**Write context** (`m_vlsit_ups_wr_interleave`, AXI3 top). There are PARA_AXI_WR_INTERLEAVE_DEPTH copies, one for each interleaved transaction. The state is the valid flag of the context.
+
+![Figure 10-2. States of one AXI3 write context](figures/upsizer_fsm_wr_context.svg)
+
+*Figure 10-2. States of one AXI3 write context. Source: `figures/upsizer_fsm_wr_context.json` and `.drawio`.*
+
+| Mode/state | Entry condition | Behavior | Exit condition | Outputs / side effects |
+|---|---|---|---|---|
+| WR-IL-FREE | Reset, or the last S beat of the context is converted | The context holds no transaction; its fields are not used | A W beat in the stage starts a transaction in this context (oldest accepted AW with AWID = WID) and is not its last beat. A one-beat transaction is converted without leaving this state | None |
 | WR-IL | AXI3 top: a W beat is in the stage and its WID matches an active context, or a context is free and an unbound accepted AW has AWID = WID | The beat is placed in the slot of its context; the M beat of the context is issued at the end of an M word | The last S beat of the context is converted | The context is released; the M beat carries the WID of the context |
+
+**Read unpacker** (`m_vlsit_ups_rd_unpack`, both tops). It gives the S beats of one M word. The state is the valid flag of the word register.
+
+![Figure 10-3. States of the read unpacker](figures/upsizer_fsm_rd_unpack.svg)
+
+*Figure 10-3. States of the read unpacker. Source: `figures/upsizer_fsm_rd_unpack.json` and `.drawio`.*
+
+| Mode/state | Entry condition | Behavior | Exit condition | Outputs / side effects |
+|---|---|---|---|---|
 | RD-IDLE | Reset, or the word register is empty | RREADY of the M side = 1 when a queue entry exists for the incoming beat | An M-side R beat is accepted | The word register is loaded |
 | RD-UNPACK | The word register holds an M beat | One S beat per cycle through the R slice; the slot comes from the beat address | The last S beat of the word is accepted by the R slice (reload in the same cycle when a new M beat is accepted) | The queue entry is released with the last S beat of the transaction |
+
+A new M beat has priority over the end of the word: the word register is loaded again in the same cycle and the state stays RD-UNPACK.
 
 ### 10.2 Operations
 
@@ -631,18 +662,42 @@ Malformed requests are not corrected (the IP never creates SLVERR or DECERR, REQ
 
 ## 13. Performance, power, and area
 
-Hard requirements are the functional and cycle requirements of section 3. The frequency, area and power are not specified yet (TBD-001): no number below is a target.
+Hard requirements are the functional and cycle requirements of section 3. The frequency, area and power are not specified yet (TBD-001): the table below holds no number for them, and section 13.1 gives only planning goals.
 
 | Metric ID | Metric | Target / limit | Conditions | Measurement method | Hard / goal |
 |---|---|---|---|---|---|
 | PPA-001 | Maximum frequency | TBD-001 (decision needed: target technology and clock frequency from the SoC owner) | Corner, voltage, configuration CFG-AXI4-DEF | STA with the constraints of section 17 | TBD |
 | PPA-002 | Area | TBD-001 | Library, utilization | Cell area | TBD |
 | PPA-003 | Dynamic and leakage power | TBD-001 | Activity and corner | Tool power analysis | TBD |
-| PPA-004 | Combinational circuit | Implementation form of section 10.2: low LPARA_ADDR_LOW_W address bits only, no multiplier, divider or modulo, one write enable per slot | All configurations | Inspection of the RTL; levels of logic from the synthesis report after TBD-001 | Goal (no number before TBD-001) |
+| PPA-004 | Combinational circuit | Implementation form of section 10.2: low LPARA_ADDR_LOW_W address bits only, no multiplier, divider or modulo, one write enable per slot | All configurations | Inspection of the RTL; levels of logic in section 13.2, from the synthesis report after TBD-001 | Goal (section 13.1) |
 | PERF-001 | Throughput of W and R | One S beat per cycle with no backpressure, no bubble between transactions (REQ-PERF-001) | Any ratio, packed or not packed; outstanding depth by the rule of REQ-PARAM-003 | Simulation (TEST-014) | Hard |
 | PERF-002 | Latency | AXI4 top: AW, AR, W, B: 1 cycle; R: 2 cycles to the first S beat. AXI3 top: as REQ-PERF-002 (W 2 cycles; AW with the first M beat) | No backpressure | Simulation (TEST-014) | Hard |
 | PERF-003 | Efficiency of the M side | A packed burst uses one M beat per M word touched; an aligned INCR burst of N full S beats uses N / ratio M beats | Packable transactions | Simulation, scoreboard of beat counts | Hard (derived from REQ-FUNC-004) |
 | PERF-004 | Storage estimate (informative) | Accumulation register M + M/8 bits; word register M + 2 + ID bits; two entries per slice; the two queues of section 10.5 | CFG-AXI4-DEF: accumulation 144 bit, word register 134 bit | Counting the registers of the RTL | Goal |
+
+### 13.1 Frequency and combinational logic depth targets
+
+The technology and the clock are not chosen (TBD-001). The rows below are planning goals of the author (ASM-010) for checking the architecture; they are not sign-off targets and no timing analysis supports them. Usable logic time is the period minus 20% for clock-to-output, setup and uncertainty. The depth is that time divided by an FO4 delay (delay of an inverter that drives four copies of itself) of 40 ps.
+
+| Target ID | Clock domain | Target frequency (period) | Hard / goal | Usable logic time per stage | Maximum combinational depth per register-to-register stage | Input and output logic budget | Technology basis | Source |
+|---|---|---|---|---|---|---|---|---|
+| FREQ-001 | CLK-AXI, default parameters of both tops and the AXI4 top up to S 8, M 1024 | 400 MHz (2.5 ns), the frequency of the example of FEAT-006 | Goal | 2.0 ns | 50 FO4 | 14 FO4 outside the IP: the AW and AR inputs and WREADY use up to 36 FO4 inside it (up to 35 FO4 for RREADY at M 1024) | Technology-independent FO4; valid when the FO4 delay is 40 ps or less at the slow corner | ASM-010 |
+| FREQ-002 | CLK-AXI, AXI3 top with PARA_AXI_WR_OUTSTANDING_DEPTH 8 or M 1024 | 300 MHz (3.33 ns) | Goal, set after the depth of the RTL was measured (section 13.2) | 2.67 ns | 66 FO4 | 19 FO4 outside the IP: WREADY uses up to 47 FO4 inside it | As FREQ-001 | ASM-010 |
+
+### 13.2 Deep combinational paths and architecture decisions
+
+The depth is counted on the delivered RTL by `verification/tests/vlsit_depth.py` (Yosys and ABC, 2-input gates and 2:1 multiplexers, inverters not counted). One gate level is taken as 1.5 FO4, rounded up. Cell delays, fanout and wires are not in the number, so synthesis has to confirm every row. Configurations with a larger depth (16) or four contexts at M 1024 were not measured.
+
+| Path ID | Block / function | Start register -> end register | Estimated depth (method) | Target | Decision | Latency or interface impact | Requirement |
+|---|---|---|---|---|---|---|---|
+| DP-001 | AXI4 write packer: queue head, beat address, end of word, queue flags | u_wr_queue.reg_rd_ptr -> u_wr_queue.reg_full, reg_empty | 23 levels, 35 FO4 (default); 31 levels, 47 FO4 (S 8, M 1024) | FREQ-001, 50 FO4 | Meets the target | None | REQ-FUNC-009, REQ-PERF-001 |
+| DP-002 | Read unpacker: queue head, beat address, slot multiplexer | u_rd_queue.reg_rd_ptr -> u_r_slice.reg_out_data | 31 levels, 47 FO4 (S 8, M 1024) | FREQ-001, 50 FO4 | Meets the target; the slot multiplexer has M data bits of load, synthesis has to buffer the slot decode | None | REQ-FUNC-013, REQ-PERF-001 |
+| DP-003 | AXI3 write context: search of the AW by WID, beat address, end of word, AW queue flags | u_wr_pending.reg_entry -> u_aw_queue.reg_full, reg_empty | 31 levels, 47 FO4 (default) | FREQ-001, 50 FO4 | Meets the target with little margin | None | REQ-FUNC-018 |
+| DP-004 | As DP-003 with outstanding depth 8 and 4 contexts | u_wr_pending.reg_entry -> u_wr_pending.reg_entry | 39 levels, 59 FO4 | FREQ-002, 66 FO4 | Over FREQ-001, so this configuration has the lower goal. When 400 MHz is needed: register the hit of the search before the conversion | None now; the register would add 1 cycle to W of the AXI3 top | REQ-FUNC-018 |
+| DP-005 | As DP-003 with S 8, M 1024 | u_wr_pending.reg_entry -> u_aw_queue.reg_full, reg_empty | 38 levels, 57 FO4 | FREQ-002, 66 FO4 | As DP-004 | As DP-004 | REQ-FUNC-018 |
+| DP-006 | Attribute conversion of AW and AR | AWLEN, ARLEN input -> u_aw_slice, u_ar_slice data registers | 24 levels, 36 FO4 (AXI4 default) | FREQ-001, 50 FO4 | Meets the target; 14 FO4 stay for the logic outside the IP | A register at the SoC side when the budget is not enough | REQ-FUNC-004 to REQ-FUNC-006 |
+| DP-007 | WREADY: end of word of the current beat | Queue or pending store registers -> o_axi_wready | 14 levels, 21 FO4 (AXI4 default); 24 levels, 36 FO4 (AXI3 default); 31 levels, 47 FO4 (AXI3, M 1024) | FREQ-001, 50 FO4; FREQ-002, 66 FO4 for the last one | Meets the targets; no input reaches it (REQ-IF-003) | The SoC sees a late WREADY | REQ-IF-003, REQ-FUNC-018 |
+| DP-008 | RREADY: end of word and last beat | u_rd_queue.reg_rd_ptr -> o_axi_rready | 17 levels, 26 FO4 (AXI4 default); 23 levels, 35 FO4 (AXI4, M 1024) | FREQ-001, 50 FO4 | Meets the target | The SoC sees a late RREADY | REQ-IF-003, REQ-FUNC-013 |
 
 Do not claim timing closure from RTL synthesis alone; the SDC and the analysis flow are those of section 17.
 
@@ -794,9 +849,9 @@ The IP owns the clock definition of its port as a placeholder (the clock is defi
 | Interface / port group | Direction | Reference clock | External min / max delay | Input transition / output load | IP timing budget | Mode / condition | Constraint source |
 |---|---|---|---|---|---|---|---|
 | S-side AW, W, AR payload and VALID; B and R READY | Input | CLK-AXI | Set by the SoC | Set by the SoC | Input to a register through the attribute conversion (AW, AR) or the slot placement (W); no input reaches an output combinationally | All | SoC SDC |
-| S-side READY of AW, W, AR; VALID and payload of B, R | Output | CLK-AXI | Set by the SoC | Set by the SoC | Register output through at most the queue-full and slice-ready logic | All | SoC SDC |
+| S-side READY of AW, W, AR; VALID and payload of B, R | Output | CLK-AXI | Set by the SoC | Set by the SoC | AWREADY and ARREADY: register output through at most the queue-full and slice-ready logic. WREADY: through the end-of-word logic (DP-007). VALID and payload: register output of a slice | All | SoC SDC |
 | M-side READY of AW, W, AR; B and R payload and VALID | Input | CLK-AXI | Set by the SoC | Set by the SoC | Input to a register (slice flags, word register) | All | SoC SDC |
-| M-side AW, W, AR payload and VALID; READY of B and R | Output | CLK-AXI | Set by the SoC | Set by the SoC | Register output of a slice (no logic) or the READY register | All | SoC SDC |
+| M-side AW, W, AR payload and VALID; READY of B and R | Output | CLK-AXI | Set by the SoC | Set by the SoC | Register output of a slice (no logic) or the READY register; RREADY goes through the end-of-word logic (DP-008) | All | SoC SDC |
 | Reset | Input | CLK-AXI | Release already synchronous | Not applicable | Asynchronous assertion of flops | All | SoC SDC |
 
 Required max transition, max capacitance, max fanout and driving-cell assumptions: set by the SoC flow; the slice outputs may need a buffer when the data width is 1024.
@@ -897,6 +952,7 @@ Technical assumptions, external dependencies, decisions and the unresolved item.
 | ASM-007 | Assumption | No bound on the number of cycles that the downstream takes to respond | ERR-005: no timeout | Confirmed by the user, 2026-10-28 |
 | ASM-008 | Assumption | The rules of AXI3 write data interleaving are not in the local copy REF-001 (issue H.c), which only states that AXI3 permitted the interleaving (A5.2.2). They were read in REF-006 (Arm AXI Protocol Specification v1.0, IHI 0022B, 8.4 and 8.5), found on the Arm documentation site on 2026-10-28: the slave interface declares a static write data interleaving depth (default 1); the data of transactions with the same AWID is not interleaved; the depth is the number of pending addresses for which data can be supplied (the oldest ones); the first data item of each transaction arrives in the address order; a slave with depth above 1 must accept interleaved data continuously and never stall in order to change the order; the order of writes with different AWID to overlapping addresses is not defined. REQ-FUNC-018 and ASM-003 follow them. REF-006 is converted into md_doc (`vlsit_axi_amba_axi_ihi0022b_v1_0.md`, 2026-10-28; the converter check lists two pages with word differences, pages 25 and 88, outside chapter 8) and the later issue F was not read | REQ-FUNC-018, ASM-003, ERR-006, ERR-007; TEST-020 uses one 4KB page per transaction because of the undefined order of overlapping writes | Checked against REF-006 in md_doc (rule R-006 met); issue F not read, the user confirmed on 2026-10-28 that v1.0 is enough |
 | ASM-009 | Assumption | The real-world applications of section 1.4 are proposed by the author from the common industrial use of this kind of block and confirmed by the user | Section 1.4 only; no requirement depends on them | Confirmed by the user, 2026-11-02 |
+| ASM-010 | Assumption | Planning goals of 400 MHz, and 300 MHz for the large AXI3 configurations, with an FO4 delay of 40 ps, a 20% share of the period for clock-to-output, setup and uncertainty, and 1.5 FO4 for one gate level | Section 13.1 and 13.2 only; no requirement depends on them. They are replaced when TBD-001 is decided | Proposed by the author, 2026-12-25; not confirmed by the user |
 | DEP-001 | Dependency | REF-001 converted copy in the specification skill, IHI 0022H.c, licence Arm proprietary, redistribution forbidden (not kept in version control) | Protocol facts of section 6 and REQ-FUNC-002 to REQ-FUNC-013 | Available |
 | DEP-002 | Dependency | Connected manager and subordinate that follow REF-001 | Section 6.3 | Integration |
 | DEP-003 | Dependency | Local queue RTL: `rtl/common/m_vlsit_sfifo_1clk.sv` (moved from `002_SyncFIFO/rtl` at the user's request because the Upsizer is its only in-repository consumer); shared tie-off RTL remains in `000_Common/rtl_lib/m_vlsit_tie.sv` with cells in `000_Common/rtl_cells` | Section 14.2, MEM-001, MEM-002 | Localized on 2026-11-01; tie-off library remains shared |

@@ -1,0 +1,70 @@
+{
+  "page_name": "FSM_WR_CONTEXT",
+  "out_name": "upsizer_fsm_wr_context.drawio",
+  "function": "AXI3 write context",
+  "initial": "WR-IL-FREE",
+  "reset": {
+    "signal": "i_rst_n_axi",
+    "active_level": "low"
+  },
+  "state_pattern": "^[A-Z][A-Z0-9-]*$",
+  "states": [
+    {
+      "name": "WR-IL-FREE",
+      "conditional_exit": true,
+      "hold_conditions": [
+        "not selected or one-beat burst"
+      ]
+    },
+    {
+      "name": "WR-IL",
+      "conditional_exit": true,
+      "hold_conditions": [
+        "last beat not converted"
+      ]
+    }
+  ],
+  "transitions": [
+    {
+      "src": "WR-IL-FREE",
+      "dst": "WR-IL-FREE",
+      "label": "not selected or one-beat burst"
+    },
+    {
+      "src": "WR-IL-FREE",
+      "dst": "WR-IL",
+      "label": "first beat of a longer burst"
+    },
+    {
+      "src": "WR-IL",
+      "dst": "WR-IL",
+      "label": "last beat not converted"
+    },
+    {
+      "src": "WR-IL",
+      "dst": "WR-IL-FREE",
+      "label": "last beat converted"
+    }
+  ],
+  "condition_aliases": [
+    {
+      "label": "not selected or one-beat burst",
+      "expression": "!w_upd || w_last"
+    },
+    {
+      "label": "first beat of a longer burst",
+      "expression": "w_upd && !w_last"
+    },
+    {
+      "label": "last beat not converted",
+      "expression": "!w_upd || !w_last"
+    },
+    {
+      "label": "last beat converted",
+      "expression": "w_upd && w_last"
+    }
+  ],
+  "layout": {
+    "margin": 160
+  }
+}

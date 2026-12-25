@@ -4,12 +4,14 @@
 # Override on the command line, for example: make verify PY=python3 SEEDS=1 JOBS=2
 PY     ?= python
 SEEDS  ?= 1,2,3
+# Old revision for "make equiv" (default: the RTL before the lint cleanup)
+REF    ?= 7ff078b
 JOBS   ?= 3
 # Folder of vlsit_rtl_check.py (skill vlsit-rtl-generator), used by "make rule" only.
 SKILL  ?= $(HOME)/.claude/skills/vlsit-rtl-generator/scripts
 TESTS  := verification/tests
 
-.PHONY: help lint rule comb verify mutants all
+.PHONY: help lint rule comb verify mutants equiv depth all
 
 help:
 	@echo "make lint     - Verilator -Wall lint of both tops with rtl/filelist.f (no warning allowed)"
@@ -17,6 +19,8 @@ help:
 	@echo "make comb     - no combinational input-to-output path (TEST-016, Yosys)"
 	@echo "make verify   - regression of all configurations and the coverage goals"
 	@echo "make mutants  - injected bugs, each one has to be caught"
+	@echo "make equiv    - the RTL is equivalent to the RTL of git revision REF"
+	@echo "make depth    - logic depth in gate levels (specification section 13.2)"
 	@echo "make all      - lint, rule, comb, verify and mutants"
 
 lint:
@@ -34,5 +38,11 @@ verify:
 
 mutants:
 	$(PY) $(TESTS)/vlsit_mutants.py --jobs $(JOBS)
+
+equiv:
+	$(PY) $(TESTS)/vlsit_equiv.py --ref $(REF) --jobs $(JOBS)
+
+depth:
+	$(PY) $(TESTS)/vlsit_depth.py --jobs $(JOBS)
 
 all: lint rule comb verify mutants
