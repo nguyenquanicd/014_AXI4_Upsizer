@@ -88,7 +88,7 @@ module m_vlsit_ups_rd_unpack #(
   logic                          w_load;
 
   // Slot decode: one select per slot (one-hot).
-  assign w_slot_dec = $bits(w_slot_dec)'(1) << w_slot;
+  assign w_slot_dec = $bits(w_slot_dec)'(1'b1) << w_slot;
 
   // S beat for the R slice: valid while the word register holds a beat of the queue head.
   assign o_beat_valid = reg_word_valid & i_head_valid;
@@ -131,7 +131,7 @@ module m_vlsit_ups_rd_unpack #(
       else if (w_word_done)
         reg_word_valid <= 1'b0;
       if (w_xfer)
-        reg_idx <= w_last ? '0 : $bits(reg_idx)'(reg_idx + 1'b1);
+        reg_idx <= w_last ? '0 : (reg_idx + 1'b1);
     end
   end
 

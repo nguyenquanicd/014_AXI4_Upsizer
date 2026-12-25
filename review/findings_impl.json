@@ -13,7 +13,7 @@
    "engineer_confirmation": "Fix RTL",
    "engineer": "Nguyen Quan",
    "date": "2026-12-25",
-   "resolution": "Partly done: runner and file names fixed in commit f9e1351; open: make verify in the Makefile"
+   "resolution": "Done: runner and file names fixed in commit f9e1351; make lint, comb, verify and mutants work, make rule needs SKILL=<checker folder> when the skill is not under HOME"
   },
   {
    "id": "F-02",
@@ -26,7 +26,7 @@
    "engineer_confirmation": "Fix RTL",
    "engineer": "Nguyen Quan",
    "date": "2026-12-25",
-   "resolution": "Open: add the tie module and the tie cells to rtl/filelist.f"
+   "resolution": "Done: rtl/filelist.f lists the tie module and the tie cells; both tops elaborate from it (make lint)"
   },
   {
    "id": "F-03",
@@ -39,7 +39,7 @@
    "engineer_confirmation": "Update document",
    "engineer": "Nguyen Quan",
    "date": "2026-12-25",
-   "resolution": "Open: state the ID width range 1 to 32 (DEC-025)"
+   "resolution": "Done: ID width 1 to 32 in REQ-PARAM-002 and REQ-PARAM-004 (DEC-025)"
   },
   {
    "id": "F-04",
@@ -52,7 +52,7 @@
    "engineer_confirmation": "Fix RTL",
    "engineer": "Nguyen Quan",
    "date": "2026-12-25",
-   "resolution": "Open: add the missing tests and evidence; no RTL change expected"
+   "resolution": "Done: TEST-012, TEST-014, TEST-016, TEST-019, the late AW case and COV-001 to COV-006 added; 16 configurations, result in verification/docs/regression_report.md; no functional RTL change"
   },
   {
    "id": "F-05",
@@ -78,7 +78,7 @@
    "engineer_confirmation": "Update document",
    "engineer": "Nguyen Quan",
    "date": "2026-12-25",
-   "resolution": "Open: MEM-007 to say that only the valid flags are reset; RTL kept"
+   "resolution": "Done: MEM-007, REQ-RESET-001 and RST-AXI say that only the valid flags of the contexts are reset; RTL kept"
   },
   {
    "id": "F-07",
@@ -91,7 +91,7 @@
    "engineer_confirmation": "Fix RTL",
    "engineer": "Nguyen Quan",
    "date": "2026-12-25",
-   "resolution": "Open: remove the remaining lint warnings; LAST inputs stay (DEC-026)"
+   "resolution": "Done: lint warnings removed from the RTL; only the unused LAST inputs stay, reason in verification/tests/vlsit_lint.vlt (DEC-026)"
   },
   {
    "id": "F-08",
@@ -104,7 +104,7 @@
    "engineer_confirmation": "Update document",
    "engineer": "Nguyen Quan",
    "date": "2026-12-25",
-   "resolution": "Open: add the depth condition to REQ-PERF-001; RTL kept"
+   "resolution": "Done: depth condition added to REQ-PERF-001 and PERF-001; RTL kept"
   },
   {
    "id": "PB-01",

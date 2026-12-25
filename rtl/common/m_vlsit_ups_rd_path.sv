@@ -136,7 +136,7 @@ module m_vlsit_ups_rd_path #(
 
   // Head entry fields, and the flag that the queue holds a second entry (used by the R path).
   assign {w_head_pack, w_head_addr_low, w_head_size, w_head_len, w_head_burst} = w_head_entry;
-  assign w_head_has_nxt = (w_queue_count > $bits(w_queue_count)'(1));
+  assign w_head_has_nxt = (w_queue_count > $bits(w_queue_count)'(1'b1));
 
   // AR slice payload: the converted attributes and the fields that pass unchanged.
   assign w_ar_slice_in = {i_s_ar_id, w_ar_addr, w_ar_len, w_ar_size, w_ar_burst, i_s_ar_lock, i_s_ar_cache, i_s_ar_prot, i_s_ar_qos, i_s_ar_region};

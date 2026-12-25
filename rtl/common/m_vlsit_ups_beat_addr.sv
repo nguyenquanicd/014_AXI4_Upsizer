@@ -78,7 +78,7 @@ module m_vlsit_ups_beat_addr #(
   logic [LPARA_ADDR_LOW_W-1:0]   w_mask;
 
   // Beat count, first-beat and last-beat flags.
-  assign w_bl    = $bits(w_bl)'(i_len) + $bits(w_bl)'(1);
+  assign w_bl    = $bits(w_bl)'(i_len) + $bits(w_bl)'(1'b1);
   assign w_first = (i_idx == '0);
   assign w_last  = (i_idx == i_len);
 
@@ -101,7 +101,7 @@ module m_vlsit_ups_beat_addr #(
 
   // Next low address: the address aligned to the transfer size plus the transfer size; a WRAP burst
   // keeps the bits above its container (beats << size bytes) and wraps inside it.
-  assign w_nb   = $bits(w_nb)'(1) << i_size;
+  assign w_nb   = $bits(w_nb)'(1'b1) << i_size;
   assign w_base = w_cur & ~(w_nb - 1'b1);
   assign w_step = w_base + w_nb;
   assign w_cont = w_bl << i_size;

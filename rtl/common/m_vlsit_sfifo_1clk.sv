@@ -75,7 +75,7 @@ module m_vlsit_sfifo_1clk #(
   for (genvar gen_idx = 0; gen_idx < PARA_SFIFO_DEPTH; gen_idx++) begin : gen_mem
     // Entry register: loaded with the write data when this entry is the write target.
     always_ff @(posedge i_clk_fifo) begin : p_ff_entry
-      if (w_wr_acc & (reg_wr_ptr == $bits(reg_wr_ptr)'(gen_idx)))
+      if (w_wr_acc & (reg_wr_ptr == $bits(reg_wr_ptr)'($unsigned(gen_idx))))
         reg_mem[gen_idx] <= i_wr_data;
     end
   end
@@ -91,9 +91,9 @@ module m_vlsit_sfifo_1clk #(
       reg_empty  <= 1'b1;
     end else begin
       if (w_wr_acc)
-        reg_wr_ptr <= $bits(reg_wr_ptr)'(reg_wr_ptr + 1'b1);
+        reg_wr_ptr <= reg_wr_ptr + 1'b1;
       if (w_rd_acc)
-        reg_rd_ptr <= $bits(reg_rd_ptr)'(reg_rd_ptr + 1'b1);
+        reg_rd_ptr <= reg_rd_ptr + 1'b1;
       reg_count <= w_count_nxt;
       reg_full  <= (w_count_nxt == $bits(w_count_nxt)'(PARA_SFIFO_DEPTH));
       reg_empty <= (w_count_nxt == '0);

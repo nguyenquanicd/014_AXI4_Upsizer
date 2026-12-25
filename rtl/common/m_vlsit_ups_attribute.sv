@@ -83,7 +83,7 @@ module m_vlsit_ups_attribute #(
   logic [2:0]                    w_sel;
 
   // Beat count and first slot: beats = length + 1; the first slot is the slot of the start address.
-  assign w_bl = $bits(w_bl)'(i_len) + $bits(w_bl)'(1);
+  assign w_bl = $bits(w_bl)'(i_len) + $bits(w_bl)'(1'b1);
   assign w_s0 = i_addr[LPARA_M_BYTES_LOG2-1:LPARA_S_BYTES_LOG2];
 
   // Burst type decode, and the two WRAP conditions: the container (beats x S bytes) is below the

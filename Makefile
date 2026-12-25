@@ -1,40 +1,38 @@
-# 014_AXI4_Upsizer - RTL lint, rule check and regression.
-# Run with GNU make (MSYS2/Git Bash on Windows). OSS CAD Suite is used for Verilator/slang/iverilog.
-PY       ?= C:/Users/PC/AppData/Local/Programs/Python/Python312/python.exe
-SKILL    ?= C:/Users/PC/.dsh/skills/vlsit-rtl-generator/scripts
-OSSCAD   ?= C:/Tools/oss-cad-suite
+# 014_AXI4_Upsizer - RTL lint, rule check, structural check and regression.
+# Run with GNU make (MSYS2 or Git Bash on Windows) and Python 3.8 or later. The scripts find Verilator and Yosys in
+# OSS_CAD_SUITE (default C:/Tools/oss-cad-suite, then PATH) and, on Windows, g++ in VLSIT_MSYS (default C:/msys64).
+# Override on the command line, for example: make verify PY=python3 SEEDS=1 JOBS=2
+PY     ?= python
+SEEDS  ?= 1,2,3
+JOBS   ?= 3
+# Folder of vlsit_rtl_check.py (skill vlsit-rtl-generator), used by "make rule" only.
+SKILL  ?= $(HOME)/.claude/skills/vlsit-rtl-generator/scripts
+TESTS  := verification/tests
 
-# Put OSS CAD Suite bin/ and lib/ on PATH so iverilog/vvp find their DLLs.
-ifneq ($(strip $(OSSCAD)),)
-  ifneq ($(wildcard $(OSSCAD)/bin),)
-    OSSCAD_P := $(or $(shell cygpath -u "$(OSSCAD)" 2>/dev/null),$(OSSCAD))
-    PATHSEP  := $(if $(findstring ;,$(PATH)),;,:)
-    export PATH := $(OSSCAD_P)/bin$(PATHSEP)$(OSSCAD_P)/lib$(PATHSEP)$(PATH)
-  endif
-endif
-
-IVERILOG ?= iverilog
-VVP      ?= vvp
-
-FLIST    := rtl/filelist.f
-TOP      := m_vlsit_axi3_upsizer
-TB_TOP   := tb_ups
-TB_SRCS  := ../verification/env/verificationtb_ups.sv
-
-.PHONY: help lint rule verify
+.PHONY: help lint rule comb verify mutants all
 
 help:
-	@echo "make lint    - Verilator lint of $(FLIST)"
-	@echo "make rule    - VLSIT RTL rule check (v2)"
-	@echo "make verify  - compile + run the testbench (iverilog)"
+	@echo "make lint     - Verilator -Wall lint of both tops with rtl/filelist.f (no warning allowed)"
+	@echo "make rule     - VLSIT RTL rule check (SKILL = folder of vlsit_rtl_check.py)"
+	@echo "make comb     - no combinational input-to-output path (TEST-016, Yosys)"
+	@echo "make verify   - regression of all configurations and the coverage goals"
+	@echo "make mutants  - injected bugs, each one has to be caught"
+	@echo "make all      - lint, rule, comb, verify and mutants"
 
 lint:
-	$(PY) $(SKILL)/vlsit_lint_rtl.py lint $(FLIST) --top $(TOP) --tool verilator
+	$(PY) $(TESTS)/vlsit_lint.py
 
 rule:
-	$(PY) $(SKILL)/vlsit_rtl_check.py check rtl
+	@test -f "$(SKILL)/vlsit_rtl_check.py" || { echo "vlsit_rtl_check.py not found: use make rule SKILL=<its folder>"; exit 1; }
+	$(PY) "$(SKILL)/vlsit_rtl_check.py" check rtl
+
+comb:
+	$(PY) $(TESTS)/vlsit_comb_path.py
 
 verify:
-	@mkdir -p build
-	cd rtl && $(IVERILOG) -g2012 -s $(TB_TOP) -o ../build/sim.vvp -f filelist.f $(TB_SRCS)
-	$(VVP) build/sim.vvp
+	$(PY) $(TESTS)/vlsit_run_sim.py regress --seeds $(SEEDS) --jobs $(JOBS)
+
+mutants:
+	$(PY) $(TESTS)/vlsit_mutants.py --jobs $(JOBS)
+
+all: lint rule comb verify mutants

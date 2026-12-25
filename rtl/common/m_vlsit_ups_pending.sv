@@ -72,7 +72,7 @@ module m_vlsit_ups_pending #(
     for (int ent = PARA_PENDING_DEPTH - 1; ent >= 0; ent--) begin
       if (w_match[ent]) begin
         w_hit     = 1'b1;
-        w_hit_idx = $bits(w_hit_idx)'(ent);
+        w_hit_idx = $bits(w_hit_idx)'($unsigned(ent));
       end
     end
   end
@@ -104,34 +104,43 @@ module m_vlsit_ups_pending #(
     logic                            w_valid_nxt;
     logic [PARA_AXI_ID_W-1:0]        w_id_nxt;
     logic [PARA_PENDING_ENTRY_W-1:0] w_entry_nxt;
+    logic                            w_shift;
+    logic                            w_push;
 
-    // Source of a shift: the next entry, or nothing for the last entry.
+    // Source and condition of a shift: the next entry, or nothing for the last entry.
     if (gen_idx < PARA_PENDING_DEPTH - 1) begin : gen_nxt
       // The next entry (index + 1) supplies the shifted value.
       assign w_src_valid = reg_valid[gen_idx + 1];
       assign w_src_id    = reg_id[gen_idx + 1];
       assign w_src_entry = reg_entry[gen_idx + 1];
+      // The entry shifts when the removed index is this one or a lower one.
+      assign w_shift     = w_take & (w_hit_idx <= $bits(w_hit_idx)'($unsigned(gen_idx)));
     end else begin : gen_last
       // The last entry has no next entry: a shift invalidates it.
       assign w_src_valid = 1'b0;
       assign w_src_id    = '0;
       assign w_src_entry = '0;
+      // Every removed index is this one or a lower one.
+      assign w_shift     = w_take;
     end
 
-    // Next value of the entry: hold, shift after a removal, or take the pushed entry.
+    // Push select: the pushed entry is written here.
+    assign w_push = i_push_en & (w_wr_cnt == $bits(w_wr_cnt)'($unsigned(gen_idx)));
+
+    // Next value of the entry: take the pushed entry (first priority), shift after a removal, or
+    // hold.
     always_comb begin : p_com_nxt
       w_valid_nxt = reg_valid[gen_idx];
       w_id_nxt    = reg_id[gen_idx];
       w_entry_nxt = reg_entry[gen_idx];
-      if (w_take & (w_hit_idx <= $bits(w_hit_idx)'(gen_idx))) begin
-        w_valid_nxt = w_src_valid;
-        w_id_nxt    = w_src_id;
-        w_entry_nxt = w_src_entry;
-      end
-      if (i_push_en & (w_wr_cnt == $bits(w_wr_cnt)'(gen_idx))) begin
+      if (w_push) begin
         w_valid_nxt = 1'b1;
         w_id_nxt    = i_push_id;
         w_entry_nxt = i_push_entry;
+      end else if (w_shift) begin
+        w_valid_nxt = w_src_valid;
+        w_id_nxt    = w_src_id;
+        w_entry_nxt = w_src_entry;
       end
     end
 

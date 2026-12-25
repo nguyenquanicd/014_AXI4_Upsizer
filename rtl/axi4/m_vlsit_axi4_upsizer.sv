@@ -29,7 +29,7 @@ module m_vlsit_axi4_upsizer #(
   // Parameter unit: bit
   parameter logic [31:0] PARA_AXI_ADDR_W = 32,
   // Parameter Description: width of the AXI ID fields.
-  // Parameter values: 1 or more; default is 4.
+  // Parameter values: 1 to 32; default is 4.
   // Parameter unit: bit
   parameter logic [31:0] PARA_AXI_ID_W = 4,
   // Parameter Description: number of write transactions in flight (depth of the write queue).
@@ -148,6 +148,7 @@ module m_vlsit_axi4_upsizer #(
 );
   // Internal signal declarations
   logic [PARA_AXI_ID_W-1:0] w_tie_wid;
+  logic [PARA_AXI_ID_W-1:0] w_unused_m_wid;
 
   // AXI4 has no WID: the WID input of the shared write path is tied to 0 and its output is
   // not used.
@@ -206,7 +207,7 @@ module m_vlsit_axi4_upsizer #(
     .o_s_b_resp    (o_axi_bresp),
     .i_s_b_ready   (i_axi_bready),
     .o_m_w_valid   (o_axi_wvalid),
-    .o_m_w_id      (),
+    .o_m_w_id      (w_unused_m_wid),
     .o_m_w_data    (o_axi_wdata),
     .o_m_w_strb    (o_axi_wstrb),
     .o_m_w_last    (o_axi_wlast),

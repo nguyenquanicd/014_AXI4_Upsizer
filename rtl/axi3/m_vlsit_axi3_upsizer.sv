@@ -29,7 +29,7 @@ module m_vlsit_axi3_upsizer #(
   // Parameter unit: bit
   parameter logic [31:0] PARA_AXI_ADDR_W = 32,
   // Parameter Description: width of the AXI ID fields.
-  // Parameter values: 1 or more; default is 4.
+  // Parameter values: 1 to 32; default is 4.
   // Parameter unit: bit
   parameter logic [31:0] PARA_AXI_ID_W = 4,
   // Parameter Description: number of write transactions in flight (depth of the write queue).
@@ -151,6 +151,10 @@ module m_vlsit_axi3_upsizer #(
   logic [3:0] w_tie_aw_region;
   logic [3:0] w_tie_ar_qos;
   logic [3:0] w_tie_ar_region;
+  logic [3:0] w_unused_m_aw_qos;
+  logic [3:0] w_unused_m_aw_region;
+  logic [3:0] w_unused_m_ar_qos;
+  logic [3:0] w_unused_m_ar_region;
 
   // AXI3 has no AxQOS and AxREGION: the inputs of the shared paths are tied to 0 and the
   // outputs are not used.
@@ -203,8 +207,8 @@ module m_vlsit_axi3_upsizer #(
     .o_m_aw_lock   (o_axi_awlock),
     .o_m_aw_cache  (o_axi_awcache),
     .o_m_aw_prot   (o_axi_awprot),
-    .o_m_aw_qos    (),
-    .o_m_aw_region (),
+    .o_m_aw_qos    (w_unused_m_aw_qos),
+    .o_m_aw_region (w_unused_m_aw_region),
     .i_m_aw_ready  (i_axi_awready),
     .i_s_w_valid   (i_axi_wvalid),
     .i_s_w_id      (i_axi_wid),
@@ -260,8 +264,8 @@ module m_vlsit_axi3_upsizer #(
     .o_m_ar_lock   (o_axi_arlock),
     .o_m_ar_cache  (o_axi_arcache),
     .o_m_ar_prot   (o_axi_arprot),
-    .o_m_ar_qos    (),
-    .o_m_ar_region (),
+    .o_m_ar_qos    (w_unused_m_ar_qos),
+    .o_m_ar_region (w_unused_m_ar_region),
     .i_m_ar_ready  (i_axi_arready),
     .o_s_r_valid   (o_axi_rvalid),
     .o_s_r_id      (o_axi_rid),

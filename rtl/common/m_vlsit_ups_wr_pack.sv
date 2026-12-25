@@ -81,7 +81,7 @@ module m_vlsit_ups_wr_pack #(
   logic [LPARA_M_STRB_W-1:0]     w_strb_merged;
 
   // Slot decode: one write enable per slot (one-hot).
-  assign w_slot_dec = $bits(w_slot_dec)'(1) << w_slot;
+  assign w_slot_dec = $bits(w_slot_dec)'(1'b1) << w_slot;
 
   // S-side ready: a transaction is in the queue, and a beat that completes an M word needs the
   // W slice to be ready. Only registers drive it (no dependence on i_wvalid).
@@ -117,7 +117,7 @@ module m_vlsit_ups_wr_pack #(
       reg_acc_data <= '0;
       reg_acc_strb <= '0;
     end else if (w_acc) begin
-      reg_idx      <= w_last ? '0 : $bits(reg_idx)'(reg_idx + 1'b1);
+      reg_idx      <= w_last ? '0 : (reg_idx + 1'b1);
       reg_acc_data <= w_word_last ? '0 : w_data_merged;
       reg_acc_strb <= w_word_last ? '0 : w_strb_merged;
     end

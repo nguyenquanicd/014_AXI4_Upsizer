@@ -124,6 +124,9 @@ module tb_ups #(
       assign m_awlock[1] = 1'b0;
       assign m_arlock[1] = 1'b0;
       assign m_wid = '0;
+      wire [4:0] w_skid = {u_dut.u_rd_path.u_r_slice.reg_skid_valid, u_dut.u_rd_path.u_ar_slice.reg_skid_valid,
+                           u_dut.u_wr_path.u_b_slice.reg_skid_valid, u_dut.u_wr_path.u_w_slice.reg_skid_valid,
+                           u_dut.u_wr_path.u_aw_slice.reg_skid_valid};   // COV-004
     end else begin : g_dut
       wire [3:0] w_m_awlen, w_m_arlen;
       m_vlsit_axi3_upsizer #(
@@ -161,6 +164,9 @@ module tb_ups #(
       assign m_awregion = 4'b0;
       assign m_arqos = 4'b0;
       assign m_arregion = 4'b0;
+      wire [4:0] w_skid = {u_dut.u_rd_path.u_r_slice.reg_skid_valid, u_dut.u_rd_path.u_ar_slice.reg_skid_valid,
+                           u_dut.u_wr_path.u_b_slice.reg_skid_valid, u_dut.u_wr_path.u_w_slice.reg_skid_valid,
+                           u_dut.u_wr_path.u_aw_slice.reg_skid_valid};   // COV-004
     end
   endgenerate
 
@@ -300,6 +306,9 @@ module tb_ups #(
   int w_early_pct, w_ilk;
   int aw_first_delay;      // idle cycles before the first AW of a test
   int err_pct;
+  bit w_newest;            // 1 = the write data of the accepted transactions comes newest transaction first (TEST-021, AXI3)
+  bit w_ahead;             // 1 = the first W beat of a transaction may come before its AW while the previous one is active (TEST-021, AXI3)
+  bit m_w_any;             // 1 = the subordinate takes W data before the AW of the transaction (no backpressure, TEST-014)
   bit m_w_first;           // 1 = the subordinate takes the W data first and the AW only after the last W beat (TEST-023, AXI3)
   bit aw_en, ar_en, w_en, m_hold;      // m_hold = 1 stalls the W, B and R channels of the subordinate (queue full test)
 
@@ -309,7 +318,12 @@ module tb_ups #(
   int cov_rerr, cov_berr, cov_pk_rerr;
   int cov_ctx_max;
   int m_first, m_ooo;      // AXI3: first data items on the M side, and those out of the AW order (SVA-010)
-  int cov_skid;
+  int cov_skid [5];        // COV-004: cycles with the skid register of the AW, W, B, AR, R slice in use
+  int cov_resp [6];        // COV-005: SLVERR, DECERR on packed reads, not packed reads, writes
+  bit cov_slot [RATIO];    // COV-002: start slots of the packed INCR transactions
+  int cov_part_first, cov_part_last;                       // COV-002: first / last M word partly used
+  int cov_wfull, cov_rfull, cov_w_noaw, cov_r_b2b;         // COV-003
+  int cov_wid_noaw;        // COV-006: W beat offered with a WID that has no accepted AW
 
   task automatic fail(input string msg);
     err_cnt = err_cnt + 1;
@@ -352,7 +366,12 @@ module tb_ups #(
                           input bit cache1, input int lock);
     bit [63:0] c;
     c = 64'(len + 1) * 64'(SB);
-    if (pk && burst == 1) cov_class[0]++;
+    if (pk && burst == 1) begin
+      cov_class[0]++;
+      cov_slot[int'((a % 64'(MB)) / 64'(SB))] = 1'b1;
+      if ((a % 64'(MB)) >= 64'(SB)) cov_part_first++;
+      if ((((a / 64'(SB)) + 64'(len) + 1) % 64'(RATIO)) != 0) cov_part_last++;
+    end
     else if (pk && burst == 2 && c >= 64'(MB)) cov_class[1]++;
     else if (pk && burst == 2) cov_class[2]++;
     else begin
@@ -495,6 +514,11 @@ module tb_ups #(
       end
     end
     if (ns < w_ilk && firstnew >= 0) begin cand[nc] = firstnew; nc = nc + 1; end
+    if (w_newest) begin
+      for (i = wgen - 1; i >= wlo; i--) if (w_awdone[i] && !w_wdone[i]) return i;
+      return -1;
+    end
+    if (w_ahead && wlo + 1 < wgen && w_nbeat[wlo] > 0 && w_nbeat[wlo + 1] == 0 && !w_awdone[wlo + 1]) return wlo + 1;
     if (nc == 0) return -1;
     return cand[rr(nc)];
   endfunction
@@ -540,7 +564,8 @@ module tb_ups #(
             ctx_now = 0;
             for (l = wlo; l < wgen && l < wlo + 8; l++) if (!w_wdone[l] && (w_nbeat[l] > 0 || l == c)) ctx_now = ctx_now + 1;
             if (ctx_now > cov_ctx_max) cov_ctx_max = ctx_now;
-            if (ctx_now >= 2) cov_ctx_hist[(ctx_now > 4) ? 4 : ctx_now]++;
+            if (!w_awdone[c]) cov_wid_noaw = cov_wid_noaw + 1;
+            if (ctx_now >= 1) cov_ctx_hist[(ctx_now > 4) ? 4 : ctx_now]++;
             if (w_last_tx >= 0 && w_last_tx != c && !w_wdone[w_last_tx]) cov_switch = cov_switch + 1;
             w_last_tx = c;
             w_cur = c; w_curn = n; w_busy = 1'b1;
@@ -774,7 +799,7 @@ module tb_ups #(
   logic m_can_take;
   always_comb begin
     m_can_take = 1'b0;
-    if (m_w_first) m_can_take = 1'b1;
+    if (m_w_first || m_w_any) m_can_take = 1'b1;
     else if (!AXI3) m_can_take = (mlo < maw_cnt);
     else m_can_take = (mcur[int'(m_wid)] >= 0) || (find_unbound(int'(m_wid)) >= 0);
   end
@@ -802,7 +827,7 @@ module tb_ups #(
         wi = int'(q_id);
         if (!AXI3) ctx = (mlo < maw_cnt) ? mlo : -1;
         else ctx = (mcur[wi] >= 0) ? mcur[wi] : find_unbound(wi);
-        if (ctx < 0 && m_w_first) break;                // the AW comes later
+        if (ctx < 0 && (m_w_first || m_w_any)) break;                // the AW comes later
         void'(wfq.pop_front());
         if (ctx < 0) fail("M W beat without AW");
         else begin
@@ -846,7 +871,7 @@ module tb_ups #(
     end else begin
       if (b_busy && m_bready) begin
         mB_id[mB_cnt] = int'(m_bid); mB_resp[mB_cnt] = int'(m_bresp);
-        if (m_bresp != 2'b00) cov_berr = cov_berr + 1;
+        if (m_bresp != 2'b00) begin cov_berr = cov_berr + 1; cov_resp[4 + int'(m_bresp) - 2]++; end
         mB_cnt = mB_cnt + 1;
         b_busy = 1'b0;
         m_bvalid <= 1'b0;
@@ -889,7 +914,7 @@ module tb_ups #(
         rs = pct(err_pct) ? (pct(50) ? 2 : 3) : 0;
         mresp[mR_cnt] = rs;
         mR_cnt = mR_cnt + 1;
-        if (rs != 0) cov_rerr = cov_rerr + 1;
+        if (rs != 0) begin cov_rerr = cov_rerr + 1; cov_resp[(r_pk[mrk] ? 0 : 2) + rs - 2]++; end
         m_rvalid <= 1'b1; m_rid <= ID_W'(mar_id[mrk]); m_rresp <= 2'(rs); m_rlast <= (mrn == mar_len[mrk]);
         r_busy = 1'b1;
       end
@@ -922,7 +947,7 @@ module tb_ups #(
     s_rready_pct = 100; s_bready_pct = 100;
     m_awrdy_pct = 100; m_wrdy_pct = 100; m_arrdy_pct = 100; m_bvalid_pct = 100; m_rvalid_pct = 100;
     w_early_pct = 0; w_ilk = 1; err_pct = 0; aw_first_delay = 0;
-    aw_en = 1; ar_en = 1; w_en = 1; m_hold = 0; m_w_first = 0;
+    aw_en = 1; ar_en = 1; w_en = 1; m_hold = 0; m_w_first = 0; m_w_any = 0; w_ahead = 0; w_newest = 0;
   endtask
 
   task automatic clear_state();
@@ -997,6 +1022,41 @@ module tb_ups #(
     if (err_cnt != fails_before) begin tests_fail = tests_fail + 1; $display("TEST %0s FAIL", name); end
     else $display("TEST %0s PASS  (write %0d read %0d)", name, wgen, rgen);
   endtask
+
+  // ---------------------------------------------------------------------------------------------------
+  // coverage COV-003 and COV-004, and the time stamps of TEST-014 (cycle of the first / last handshake or VALID)
+  // ---------------------------------------------------------------------------------------------------
+  bit r_last_q;
+  int cyc_n;  bit t_clr;
+  int t_sw0, t_swl, n_sw, t_sr0, t_srl, n_sr, t_saw, t_maw, t_sar, t_mar, t_mr0, t_mw0, t_mb0, t_sb0, t_srv;
+  always @(posedge clk) begin : p_cov_perf
+    cyc_n = cyc_n + 1;
+    if (tb_clr) r_last_q = 1'b0;
+    else begin
+      if (s_awvalid && !s_awready && sacc_aw - sdone_w >= WR_DEPTH) cov_wfull++;
+      if (s_arvalid && !s_arready && sacc_ar - sdone_r >= RD_DEPTH) cov_rfull++;
+      if (s_wvalid && !s_wready && aw_seen <= wd_seen) cov_w_noaw++;
+      if (s_rvalid && s_rready && r_last_q) cov_r_b2b++;
+      r_last_q = s_rvalid && s_rready && s_rlast;
+      for (int q = 0; q < 5; q++) if (g_dut.w_skid[q]) cov_skid[q]++;
+    end
+    if (t_clr) begin
+      n_sw = 0; n_sr = 0; t_sw0 = -1; t_swl = -1; t_sr0 = -1; t_srl = -1; t_saw = -1; t_maw = -1; t_sar = -1; t_mar = -1;
+      t_mr0 = -1; t_mw0 = -1; t_mb0 = -1; t_sb0 = -1; t_srv = -1;
+    end else begin
+      if (s_wvalid && s_wready) begin if (t_sw0 < 0) t_sw0 = cyc_n; t_swl = cyc_n; n_sw++; end
+      if (s_rvalid && s_rready) begin if (t_sr0 < 0) t_sr0 = cyc_n; t_srl = cyc_n; n_sr++; end
+      if (s_awvalid && s_awready && t_saw < 0) t_saw = cyc_n;
+      if (m_awvalid && t_maw < 0) t_maw = cyc_n;
+      if (s_arvalid && s_arready && t_sar < 0) t_sar = cyc_n;
+      if (m_arvalid && t_mar < 0) t_mar = cyc_n;
+      if (m_rvalid && m_rready && t_mr0 < 0) t_mr0 = cyc_n;
+      if (s_rvalid && t_srv < 0) t_srv = cyc_n;
+      if (m_wvalid && t_mw0 < 0) t_mw0 = cyc_n;
+      if (m_bvalid && m_bready && t_mb0 < 0) t_mb0 = cyc_n;
+      if (s_bvalid && t_sb0 < 0) t_sb0 = cyc_n;
+    end
+  end
 
   // directed helpers: addresses are inside the write region (offset from wr_lo) and the read region
   function automatic bit [63:0] wa(input int off); return amask(abase + wr_lo + 64'(off)); endfunction
@@ -1137,6 +1197,31 @@ module tb_ups #(
     end_test("TEST-021");
   endtask
 
+  task automatic t_late_aw();                      // TEST-021, ERR-006 (AXI3): W beat ahead of its AW while another transaction is active
+    begin_test("TEST-021 AXI3 W beat ahead of its AW");
+    w_ilk = 2; w_en = 0;
+    add_w(1, wa(MB * 4), 15, LSB, 1, CNOM, 0);
+    while (awk < 1) @(posedge clk);
+    aw_en = 0;                                     // the AW of the second transaction is held back
+    add_w(2, wa(MB * 24), 7, LSB, 1, CNOM, 0);
+    w_ahead = 1; w_en = 1;
+    repeat (60) @(posedge clk);
+    if (awk != 1 || w_nbeat[1] != 1 || w_wdone[0]) fail("W beat ahead of its AW: the test did not reach the waiting state");
+    if (s_wready) fail("AXI3: WREADY high while the stage holds a W beat without an accepted AW (REQ-FUNC-018)");
+    aw_en = 1;                                     // the AW arrives: both transactions have to complete
+    end_test("TEST-021 AXI3 W beat ahead of its AW");
+  endtask
+
+  task automatic t_newest_first();                 // TEST-021, REQ-FUNC-018 (AXI3): a beat binds to the AW of its WID at any place of the pending store
+    int i;
+    begin_test("TEST-021 AXI3 write data newest transaction first");
+    w_en = 0;
+    for (i = 0; i < WR_DEPTH; i++) add_w(1 + i, wa(MB * 16 * i), 3, LSB, 1, CNOM, 0);
+    while (awk < WR_DEPTH) @(posedge clk);         // the pending store is full before the first W beat
+    w_newest = 1; w_en = 1;
+    end_test("TEST-021 AXI3 write data newest transaction first");
+  endtask
+
   task automatic t_aw_after_w();                   // TEST-023 (AXI3)
     int i;
     begin_test("TEST-023 AXI3 AW accepted after the last W beat");
@@ -1146,6 +1231,75 @@ module tb_ups #(
     add_w(1, wa(0), 15, LSB, 1, CNOM, 0);
     for (i = 0; i < WR_DEPTH + 3; i++) add_w(2 + i, wa(MB * 16 * (1 + i)), 0, LSB, 1, CNOM, 0);
     end_test("TEST-023");
+  endtask
+
+  task automatic t_start_slots();                  // TEST-012, COV-002: a packed INCR from every slot of the M word
+    int k;
+    begin_test("TEST-012 start slots");
+    for (k = 0; k < RATIO; k++) begin
+      add_w(k, wa(MB * k + SB * k), (k == RATIO - 1) ? 0 : 1, LSB, 1, CMOD, 0);
+      add_r(k, ra(MB * k + SB * k), (k == RATIO - 1) ? 0 : 1, LSB, 1, CMOD, 0);
+    end
+    end_test("TEST-012 start slots");
+  endtask
+
+  task automatic t_long();                         // TEST-012: the longest burst that fits in a 4KB page, packed and not packed
+    int l, i;
+    l = AXI3 ? 16 : 256;
+    if (l * SB > 4096) l = 4096 / SB;
+    begin_test("TEST-012 longest bursts");
+    for (i = 0; i < 2; i++) begin
+      add_w(1 + i, wa(4096 * i), l - 1, LSB, 1, (i == 0) ? CMOD : CNOM, 0);
+      add_r(1 + i, ra(4096 * i), l - 1, LSB, 1, (i == 0) ? CMOD : CNOM, 0);
+    end
+    if ((l + 1) * SB <= 2048) begin                // start not aligned to the M word, still inside one 4KB page
+      add_w(3, wa(SB), l - 1, LSB, 1, CMOD, 0);
+      add_r(3, ra(SB), l - 1, LSB, 1, CMOD, 0);
+    end
+    end_test("TEST-012 longest bursts");
+  endtask
+
+  localparam int PERF_MIN_BEATS = 4;   // S beats that the queue has to hold with the response time of this subordinate model
+
+  task automatic chk_eq(input string what, input int got, input int want, input string req);
+    if (got != want) fail($sformatf("TEST-014 %0s: %0d cycles, expected %0d (%0s)", what, got, want, req));
+  endtask
+
+  task automatic perf_start(input string name);
+    begin_test(name);
+    m_w_any = 1;
+    t_clr = 1'b1; @(posedge clk); @(negedge clk); t_clr = 1'b0;
+  endtask
+
+  // TEST-014: latency of one single-beat write and read, then the cycles of back-to-back transactions
+  task automatic t_latency();
+    perf_start("TEST-014 latency");
+    add_w(1, wa(0), 0, LSB, 1, CMOD, 0);
+    add_r(1, ra(0), 0, LSB, 1, CMOD, 0);
+    end_test("TEST-014 latency");
+    $display("PERF latency: AW %0d after %0s, AR %0d, W %0d, B %0d, R %0d", t_maw - (AXI3 ? t_sw0 : t_saw),
+             AXI3 ? "the W beat" : "the AW", t_mar - t_sar, t_mw0 - t_sw0, t_sb0 - t_mb0, t_srv - t_mr0);
+    chk_eq("AW latency", t_maw - (AXI3 ? t_sw0 : t_saw), AXI3 ? 2 : 1, "REQ-PERF-002");
+    chk_eq("AR latency", t_mar - t_sar, 1, "REQ-PERF-002");
+    chk_eq("W latency", t_mw0 - t_sw0, AXI3 ? 2 : 1, "REQ-PERF-002");
+    chk_eq("B latency", t_sb0 - t_mb0, 1, "REQ-PERF-002");
+    chk_eq("R latency", t_srv - t_mr0, 2, "REQ-PERF-002");
+    if (err_cnt != fails_before) tests_fail = tests_fail + 1;
+  endtask
+
+  task automatic t_perf(input string nm, input int ntx, input int beats, input bit [3:0] cache);
+    int i;
+    perf_start({"TEST-014 throughput ", nm});
+    for (i = 0; i < ntx; i++) begin
+      add_w(i, wa(beats * SB * i), beats - 1, LSB, 1, cache, 0);
+      add_r(i, ra(beats * SB * i), beats - 1, LSB, 1, cache, 0);
+    end
+    end_test({"TEST-014 throughput ", nm});
+    $display("PERF throughput %0s: W %0d beats in %0d cycles, R %0d beats in %0d cycles", nm, n_sw, t_swl - t_sw0 + 1, n_sr, t_srl - t_sr0 + 1);
+    // the depth condition of REQ-PERF-001: a queue of 2 does not hide the round trip of single-beat transactions
+    if (beats * WR_DEPTH >= PERF_MIN_BEATS) chk_eq({nm, " W"}, t_swl - t_sw0 + 1, n_sw, "REQ-PERF-001");
+    if (beats * RD_DEPTH >= PERF_MIN_BEATS) chk_eq({nm, " R"}, t_srl - t_sr0 + 1, n_sr, "REQ-PERF-001");
+    if (err_cnt != fails_before) tests_fail = tests_fail + 1;
   endtask
 
   task automatic t_random(input int nb);           // TEST-001, TEST-012, TEST-013, TEST-019, TEST-020
@@ -1167,7 +1321,7 @@ module tb_ups #(
       if (AXI3 && b % 2 == 1) w_ilk = IL_DEPTH;
       tw = 0; tr = 0;
       for (i = 0; i < NTX; i++) begin
-        if (gen_w((AXI3 ? wgen : rr(IDN)) % IDN)) tw = tw + 1;
+        if (gen_w((AXI3 ? wgen * 40503 : rr(IDN)) % IDN)) tw = tw + 1;
         gen_r(rr(IDN));
         tr = tr + 1;
       end
@@ -1183,7 +1337,7 @@ module tb_ups #(
   int i_rep;
 
   task automatic report();
-    int i, tot_bad, never;
+    int i, tot_bad, never, slots;
     tot_bad = 0; never = 0;
     $display("---------------- assertion table (hits / failures) ----------------");
     for (i = 0; i < 33; i++) begin
@@ -1200,6 +1354,34 @@ module tb_ups #(
     $display("coverage COV-005 error responses: R beats %0d, B %0d", cov_rerr, cov_berr);
     if (AXI3) $display("coverage COV-006 AXI3 contexts: max active %0d, beats that switch transaction %0d, 2 contexts %0d, 3 contexts %0d, 4 or more %0d",
                        cov_ctx_max, cov_switch, cov_ctx_hist[2], cov_ctx_hist[3], cov_ctx_hist[4]);
+    // machine-readable coverage: the runner adds the counts of all runs of a profile
+    slots = 0;
+    for (i = 0; i < RATIO; i++) if (cov_slot[i]) slots = slots + 1;
+    for (i = 0; i < 8; i++) $display("COV COV-001.class%0d %0d", i, cov_class[i]);
+    $display("COV COV-002.ratio%0d 1", RATIO);
+    $display("COV COV-002.first_word_partial %0d", cov_part_first);
+    $display("COV COV-002.last_word_partial %0d", cov_part_last);
+    $display("COV COV-002.start_slots %0d of %0d", slots, RATIO);
+    $display("COV COV-003.write_queue_full %0d", cov_wfull);
+    $display("COV COV-003.read_queue_full %0d", cov_rfull);
+    $display("COV COV-003.w_before_aw %0d", cov_w_noaw);
+    $display("COV COV-003.r_back_to_back %0d", cov_r_b2b);
+    $display("COV COV-004.skid_aw %0d", cov_skid[0]);
+    $display("COV COV-004.skid_w %0d", cov_skid[1]);
+    $display("COV COV-004.skid_b %0d", cov_skid[2]);
+    $display("COV COV-004.skid_ar %0d", cov_skid[3]);
+    $display("COV COV-004.skid_r %0d", cov_skid[4]);
+    $display("COV COV-005.r_packed_slverr %0d", cov_resp[0]);
+    $display("COV COV-005.r_packed_decerr %0d", cov_resp[1]);
+    $display("COV COV-005.r_not_packed_slverr %0d", cov_resp[2]);
+    $display("COV COV-005.r_not_packed_decerr %0d", cov_resp[3]);
+    $display("COV COV-005.b_slverr %0d", cov_resp[4]);
+    $display("COV COV-005.b_decerr %0d", cov_resp[5]);
+    if (AXI3) begin
+      for (i = 1; i < 5; i++) $display("COV COV-006.contexts%0d %0d", i, cov_ctx_hist[i]);
+      $display("COV COV-006.switch %0d", cov_switch);
+      $display("COV COV-006.wid_without_aw %0d", cov_wid_noaw);
+    end
     if (AXI3) $display("first data items on the M side %0d, out of the AW order %0d (SVA-010)", m_first, m_ooo);
     $display("tests run %0d, failed %0d, check failures %0d", tests_run, tests_fail, err_cnt);
     $display("assertion failures: %0d, assertions never exercised: %0d", tot_bad, never);
@@ -1225,7 +1407,11 @@ module tb_ups #(
     err_cnt = 0; tests_run = 0; tests_fail = 0;
     for (i_rep = 0; i_rep < 8; i_rep++) cov_class[i_rep] = 0;
     cov_rerr = 0; cov_berr = 0; cov_ctx_max = 0; cov_switch = 0; m_first = 0; m_ooo = 0;
-    for (i_rep = 0; i_rep < 5; i_rep++) cov_ctx_hist[i_rep] = 0;
+    for (i_rep = 0; i_rep < 5; i_rep++) begin cov_ctx_hist[i_rep] = 0; cov_skid[i_rep] = 0; end
+    for (i_rep = 0; i_rep < 6; i_rep++) cov_resp[i_rep] = 0;
+    for (i_rep = 0; i_rep < RATIO; i_rep++) cov_slot[i_rep] = 1'b0;
+    cov_part_first = 0; cov_part_last = 0; cov_wfull = 0; cov_rfull = 0; cov_w_noaw = 0; cov_r_b2b = 0; cov_wid_noaw = 0;
+    t_clr = 1'b1;
     tb_clr = 1'b1;
     set_defaults();
     s_awvalid = 0; s_wvalid = 0; s_arvalid = 0;
@@ -1241,7 +1427,15 @@ module tb_ups #(
       t_queue_full();
       t_reset_mid();
       if (AXI3) t_interleave();
+      if (AXI3 && IL_DEPTH > 1) t_late_aw();
+      if (AXI3) t_newest_first();
       if (AXI3) t_aw_after_w();
+      t_start_slots();
+      t_long();
+      t_latency();
+      t_perf("packed 8 beats", 16, 8, CMOD);
+      t_perf("not packed 8 beats", 16, 8, CNOM);
+      t_perf("single beats", 32, 1, CMOD);
     end
     if (tsel == "all" || tsel == "random") t_random(nbatch_run);
     report();

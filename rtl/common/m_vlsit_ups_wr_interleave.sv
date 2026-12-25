@@ -156,7 +156,7 @@ module m_vlsit_ups_wr_interleave #(
   logic [LPARA_M_STRB_W-1:0]     w_strb_merged;
 
   // Slot decode: one write enable per slot (one-hot).
-  assign w_slot_dec = $bits(w_slot_dec)'(1) << w_slot;
+  assign w_slot_dec = $bits(w_slot_dec)'(1'b1) << w_slot;
 
   // Context availability and binding: a context exists for the staged beat when one has its ID, or
   // when a free context can bind the oldest pending AW with that ID.
@@ -205,9 +205,9 @@ module m_vlsit_ups_wr_interleave #(
     end
     for (int ctx = PARA_AXI_WR_INTERLEAVE_DEPTH - 1; ctx >= 0; ctx--) begin
       if (w_ctx_match[ctx])
-        w_match_idx = $bits(w_match_idx)'(ctx);
+        w_match_idx = $bits(w_match_idx)'($unsigned(ctx));
       if (w_ctx_free[ctx])
-        w_free_idx = $bits(w_free_idx)'(ctx);
+        w_free_idx = $bits(w_free_idx)'($unsigned(ctx));
     end
   end
 
@@ -291,7 +291,7 @@ module m_vlsit_ups_wr_interleave #(
     logic w_upd;
 
     // Update select: this context converts the staged beat in this cycle.
-    assign w_upd = w_proc & (w_sel_idx == $bits(w_sel_idx)'(gen_idx));
+    assign w_upd = w_proc & (w_sel_idx == $bits(w_sel_idx)'($unsigned(gen_idx)));
 
     // Valid flag of the context: control state, reset to 0.
     always_ff @(posedge i_clk_axi, negedge i_rst_n_axi) begin : p_ff_valid
@@ -310,7 +310,7 @@ module m_vlsit_ups_wr_interleave #(
         reg_ctx_size[gen_idx]     <= w_sel_size;
         reg_ctx_len[gen_idx]      <= w_sel_len;
         reg_ctx_burst[gen_idx]    <= w_sel_burst;
-        reg_ctx_idx[gen_idx]      <= w_last ? '0 : $bits(w_sel_beat)'(w_sel_beat + 1'b1);
+        reg_ctx_idx[gen_idx]      <= w_last ? '0 : (w_sel_beat + 1'b1);
         reg_ctx_cur_low[gen_idx]  <= w_nxt_low;
         reg_ctx_acc_data[gen_idx] <= w_word_last ? '0 : w_data_merged;
         reg_ctx_acc_strb[gen_idx] <= w_word_last ? '0 : w_strb_merged;

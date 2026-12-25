@@ -1,0 +1,11 @@
+`verilator_config
+// Lint exceptions of the AXI4 / AXI3 upsizer, used by vlsit_lint.py.
+//
+// i_axi_wlast (S side) and i_axi_rlast (M side) are mandatory AXI ports, so they stay in the port list, but
+// the IP does not read them (DEC-026): the last beat is found from the beat counter and AxLEN of the accepted
+// transaction, which gives the same value for every legal transaction. A WLAST or RLAST that does not match
+// AxLEN is an illegal input that the IP does not detect (REQ-ERR-004, ERR-003, ERR-004). The two signals can
+// not be removed or connected without a change of the interface or of DEC-026, so the message is switched off
+// for these two names only.
+lint_off -rule UNUSEDSIGNAL -file "*m_vlsit_axi?_upsizer.sv" -match "*'i_axi_wlast'*"
+lint_off -rule UNUSEDSIGNAL -file "*m_vlsit_axi?_upsizer.sv" -match "*'i_axi_rlast'*"

@@ -9,17 +9,26 @@ Simulator: Verilator 5 (`--binary --timing`), the OSS CAD Suite of the machine.
 | `env/tb_ups.sv` | Testbench: AXI manager on the S side, AXI subordinate with a byte memory on the M side, reference functions of the specification, golden memory, scoreboard, directed and random tests |
 | `tests/ups_axi_chk.sv` | 33 protocol assertions, instantiated on the S interface and on the M interface (hit and failure counters) |
 | `tests/vlsit_run_sim.py` | `regress` (all configurations and seeds) and `one <config>`; logs in `sim/logs/`, builds in `sim/build/` |
-| `tests/vlsit_mutants.py` | 20 bugs injected on a copy of the RTL; result in `sim/logs/mutation_result.md` |
+| `tests/vlsit_mutants.py` | 22 bugs injected on a copy of the RTL; result in `sim/logs/mutation_result.md`; the exit status is non-zero when a bug is not caught |
+| `tests/vlsit_lint.py`, `tests/vlsit_lint.vlt` | Verilator `-Wall` lint of both tops with `rtl/filelist.f` on five parameter sets; the exceptions and their reasons |
+| `tests/vlsit_comb_path.py` | TEST-016: no combinational path from an input to an output, on the flattened Yosys netlist, with a self-test |
+| `docs/regression_report.md` | Result, tool version, latency, throughput and coverage of the last complete regression |
 
 ## Run
 
 From `verification/tests/`:
 
 ```
-python vlsit_run_sim.py regress --seeds 1,2,3
+python vlsit_lint.py
+python vlsit_comb_path.py
+python vlsit_run_sim.py regress --seeds 1,2,3 --jobs 3
 python vlsit_run_sim.py one axi3_il4 --seed 5 --vcd waves.vcd
 python vlsit_mutants.py
 ```
+
+The same steps are `make lint`, `make comb`, `make verify` and `make mutants` in the IP folder. `regress` adds the coverage counts of
+all runs and fails when a goal of COV-001 to COV-006 is not hit; its report is `sim/logs/regression_report.md` (`--report` selects
+another file).
 
 On Windows run from PowerShell (the runner puts `msys64\ucrt64\bin` in front of PATH for the C++ build; it looks for
 `~/Tools/msys64` and `C:\msys64`, or set `VLSIT_MSYS`). `OSS_CAD_SUITE` selects the Verilator installation.
@@ -28,7 +37,8 @@ A run passes when the last lines are `assertion failures: 0, assertions never ex
 ## Configurations (specification section 4)
 
 `axi4_def` (CFG-AXI4-DEF), `axi3_def` (CFG-AXI3-DEF), `axi3_il4` (CFG-AXI3-IL4), `min_ratio` (S 512, M 1024), `max_ratio` (S 8, M 1024),
-`depth2` (CFG-DEPTH-2), `id1_a12` and `id1_a64` (CFG-ID-1, address width 12 and 64).
+`depth2` (CFG-DEPTH-2), `id1_a12` and `id1_a64` (CFG-ID-1, address width 12 and 64),
+`r8`, `r16`, `r32`, `r64` (CFG-RATIO-MID), `axi3_r128` and `axi3_r2` (CFG-AXI3-RATIO), `id16` and `axi3_id16` (CFG-ID-16).
 
 ## What is checked
 
@@ -44,13 +54,16 @@ A run passes when the last lines are `assertion failures: 0, assertions never ex
 - 33 AXI assertions per interface (handshake stability, VALID hold, no X, encodings, 4KB, WRAP, WLAST and RLAST position, B after
   AW and the last W beat, reset). The run fails when an assertion fails or never fires.
 
-Directed tests: TEST-002, 003, 004, 005 (and 005b), 006, 007, 009, 010, 011, 021 and 023 (AXI3). Random: TEST-001, 012, 013, 019, 020
+- Latency and throughput against REQ-PERF-001 and REQ-PERF-002 (TEST-014). The subordinate takes W data without waiting for the AW in
+  this test. Throughput is compared only when the outstanding depth holds at least 4 S beats; with depth 2 and single beats it is
+  only printed (depth condition of REQ-PERF-001).
+
+Directed tests: TEST-002, 003, 004, 005 (and 005b), 006, 007, 009, 010, 011, 012 (start slots, longest bursts), 014, 021 and 023 (AXI3). Random: TEST-001, 012, 013, 019, 020
 (four batches with different delay and error settings, with `+SEED`).
 
 ## Not done
 
 - WF-001..WF-013 waveform evidence (`waveforms_sim`, R-033) is not produced; the directed tests reproduce the scenarios but not the
   exact cycle pattern of the figures.
-- No formal proof of the combinational path analysis (TEST-016) and no synthesis run.
-- Coverage is counted only for COV-001, COV-005, COV-006 (printed at the end of the log); COV-002, COV-003 and COV-004 are not
-  measured.
+- No formal proof and no synthesis, timing or area run (no technology or clock target yet, TBD-001). TEST-016 is a structural analysis.
+- ID widths above 16 are not simulated (ID width 32 is linted only).

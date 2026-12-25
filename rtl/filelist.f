@@ -1,6 +1,11 @@
 # Master filelist: union of active synthesizable RTL profiles for this IP.
 # Select the required top module and profile-specific defines at the tool invocation.
 # Paths are relative to this file; invoke the simulator from this directory.
+# Shared cells of 000_Common: the tie module and its tie cells.
+../../000_Common/rtl_cells/VLSIT_CELL_TIEH.sv
+../../000_Common/rtl_cells/VLSIT_CELL_TIEL.sv
+../../000_Common/rtl_lib/m_vlsit_tie.sv
+# Files of this IP.
 common/m_vlsit_sfifo_1clk.sv
 common/m_vlsit_ups_attribute.sv
 common/m_vlsit_ups_beat_addr.sv

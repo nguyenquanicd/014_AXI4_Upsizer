@@ -246,6 +246,8 @@ module m_vlsit_ups_wr_path #(
     logic [2:0]                   w_head_size;
     logic [PARA_AXI_LEN_W-1:0]    w_head_len;
     logic [1:0]                   w_head_burst;
+    logic [LPARA_CNT_W-1:0]       w_unused_wrq_count;
+    logic [PARA_AXI_ID_W-1:0]     w_unused_s_w_id;
 
     // Head entry fields.
     assign {w_head_pack, w_head_addr_low, w_head_size, w_head_len, w_head_burst} = w_head_entry;
@@ -256,8 +258,9 @@ module m_vlsit_ups_wr_path #(
     assign w_aw_slice_valid = i_s_aw_valid & ~w_store_full;
     assign w_aw_slice_in    = w_aw_conv;
 
-    // The AXI4 profile has no WID: the M-side W ID is 0.
-    assign w_wbeat_id = '0;
+    // The AXI4 profile has no WID: the M-side W ID is 0 and the S-side W ID is not used.
+    assign w_wbeat_id      = '0;
+    assign w_unused_s_w_id = i_s_w_id;
 
     // Write queue: the entry of an accepted AW, released with the last W beat of its transaction.
     m_vlsit_sfifo_1clk #(
@@ -272,7 +275,7 @@ module m_vlsit_ups_wr_path #(
       .i_rd_en      (w_head_pop),
       .o_rd_data    (w_head_entry),
       .o_empty      (w_head_empty),
-      .o_count      ()
+      .o_count      (w_unused_wrq_count)
     );
 
     // Packer: converts the S-side W beats of the head transaction into M-side W beats.
