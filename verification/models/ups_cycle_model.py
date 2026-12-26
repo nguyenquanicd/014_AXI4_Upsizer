@@ -169,79 +169,55 @@ class Upsizer:
         self.reset()
 
     def reset(self):
-        self.wq, self.rq = [], []
+        self.wq, self.rq = [], []    # write queue (AXI3: pending store) and read queue
+        self.w_out = self.r_out = 0  # accepted AW and AR that are not complete (outstanding limit)
+        self.w_eng = None      # AXI4 only: transaction in work in the packer
         self.w_idx = 0
         self.acc = {}          # slot -> (label, strobe)
+        self.r_eng = None      # transaction in work in the unpacker
         self.r_idx = 0
         self.word = None       # dict(slots=[labels], resp)
-        self.w_stage = None    # AXI3 only: one S beat held between the S side and the contexts
         self.ctxs = []         # AXI3 only: active write contexts (one per interleaved WID)
+        self.mrg = None        # AXI3 only: the S beat in the merge step
+        self.aw_reg = None     # AXI3 only: AW that goes with the beat of the lookup step before
         self.awq = []          # AXI3 only: AW issued by the contexts, waiting for the AW slice
         self.aw_cnt = 0        # AXI3 only: accepted AW not yet given to the AW slice
-        self.aw_ahead = False  # AXI3 only: the AW of the staged beat was issued before the beat
-        self.run = False       # AXI3 only: AWREADY is 0 in the first cycle after the release
+        self.aw_in, self.ar_in, self.w_in = Slice(), Slice(), Slice()     # S-side input registers (w_in: AXI3 only)
         self.aw_sl, self.w_sl, self.b_sl = Slice(), Slice(), Slice()
         self.ar_sl, self.r_sl = Slice(), Slice()
 
     # combinational view of the current cycle --------------------------------------------------------
     def view(self, i):
         v = {}
+        v['awready'] = self.aw_in.ready_in() and self.w_out < self.depth_w and (not self.il or self.aw_cnt < self.depth_w)
+        v['arready'] = self.ar_in.ready_in() and self.r_out < self.depth_r
         if self.il:
-            outstanding = len(self.wq) + len(self.ctxs)
-            v['awready'] = self.run and outstanding < self.depth_w and self.aw_cnt < self.depth_w
-        else:
-            v['awready'] = (len(self.wq) < self.depth_w) and self.aw_sl.ready_in()
-        v['arready'] = (len(self.rq) < self.depth_r) and self.ar_sl.ready_in()
-        head = self.wq[0] if self.wq else None
-        v['w_head'] = head
-        if self.il:
-            can, ctx, bind, issue = False, None, None, None
-            st = self.w_stage
-            if st:
-                for c in self.ctxs:
-                    if c['id'] == st['wid']:
-                        ctx = c
-                        break
+            # lookup step: the beat in the input register finds its context, or starts one
+            ctx, bind = None, None
+            v['w_mrg_ready'] = self.mrg is None or not self.mrg['word_last'] or self.w_sl.ready_in()
+            if self.w_in.v:
+                wid = self.w_in.d['wid']
+                ctx = next((c for c in self.ctxs if c['id'] == wid), None)
                 if ctx is None and len(self.ctxs) < self.il:
-                    for e in self.wq:
-                        if e['orig']['id'] == st['wid']:
-                            bind = e
-                            break
-                txn = ctx['t'] if ctx else bind
-                if txn is not None:
-                    idx = ctx['idx'] if ctx else 0
-                    can = (not word_last(txn, idx)) or self.w_sl.ready_in()
-                    # the AW leaves when the first M beat of the transaction is complete in the stage
-                    if word_last(txn, idx) and not self.aw_ahead and not (ctx and ctx['aw_sent']):
-                        issue = txn
-            v['w_can'], v['w_ctx'], v['w_bind'], v['aw_issue'] = can, ctx, bind, issue
-            v['w_last_word'] = False
-            v['wready'] = (self.w_stage is None or can) and (len(self.wq) > 0 or len(self.ctxs) > 0)
-        elif head:
-            v['w_last_word'] = word_last(head, self.w_idx)
-            v['wready'] = (not v['w_last_word']) or self.w_sl.ready_in()
+                    bind = next((e for e in self.wq if e['orig']['id'] == wid), None)
+            v['w_go'] = v['w_mrg_ready'] and (ctx is not None or bind is not None)
+            v['w_ctx'], v['w_bind'] = ctx, bind
+            v['w_gate'] = len(self.wq) > 0 or len(self.ctxs) > 0
+            v['wready'] = self.w_in.ready_in() and v['w_gate']
         else:
-            v['w_last_word'] = False
-            v['wready'] = False
+            v['w_last_word'] = self.w_eng is not None and word_last(self.w_eng, self.w_idx)
+            v['wready'] = self.w_eng is not None and (not v['w_last_word'] or self.w_sl.ready_in())
         v['bready_m'] = self.b_sl.ready_in()
-        rh = self.rq[0] if self.rq else None
-        v['r_head'] = rh
-        sx = False
-        last_word = False
-        txn_last = False
-        if self.word is not None and rh:
-            last_word = word_last(rh, self.r_idx)
-            txn_last = (self.r_idx == rh['orig']['length'])
+        sx = last_word = txn_last = False
+        if self.word is not None and self.r_eng is not None:
+            last_word = word_last(self.r_eng, self.r_idx)
+            txn_last = (self.r_idx == self.r_eng['orig']['length'])
             sx = self.r_sl.ready_in()
         v['r_s_xfer'], v['r_last_word'], v['r_txn_last'] = sx, last_word, txn_last
         if self.word is None:
-            ok = len(self.rq) >= 1
+            v['rready_m'] = self.r_eng is not None
         else:
-            if sx and last_word:
-                ok = len(self.rq) >= (2 if txn_last else 1)
-            else:
-                ok = False
-        v['rready_m'] = ok
+            v['rready_m'] = sx and last_word and (not txn_last or len(self.rq) > 0)
         return v
 
     # clocked behavior -------------------------------------------------------------------------------
@@ -251,6 +227,21 @@ class Upsizer:
                     strb=(''.join(acc.get(k, zero)[1] for k in reversed(range(SLOT_N))) if isinstance(zero[1], str) else None),
                     strb_list=[acc.get(k, zero)[1] for k in range(SLOT_N)], last=last, wid=wid)
 
+    @staticmethod
+    def _txn(attr):
+        """Transaction of an accepted AW or AR: converted attributes, and the S-side ones in orig."""
+        a = dict(attr)
+        aid = a.pop('id', 0)
+        t = convert(**a)
+        t['orig'] = dict(a, id=aid)
+        t['id'] = aid
+        return t
+
+    @staticmethod
+    def _slot(txn, idx):
+        o = txn['orig']
+        return (beat_addr(o['addr'], o['size'], o['length'], o['burst'], idx) % MB) // SB
+
     def step(self, v, inp, sink):
         """inp: dict of S-side valid/payload and M-side responses; sink: ready of the outside neighbours."""
         aw_hs = inp['awvalid'] and v['awready']
@@ -258,102 +249,84 @@ class Upsizer:
         w_hs = inp['wvalid'] and v['wready']
         mb_hs = inp['m_bvalid'] and v['bready_m']
         mr_hs = inp['m_rvalid'] and v['rready_m']
-        # --- AW
-        aw_m = None
-        if aw_hs:
-            a = dict(inp['aw'])
-            aid = a.pop('id', 0)
-            t = convert(**a)
-            t['orig'] = dict(a, id=aid)
-            t['id'] = aid
-            self.wq.append(t)
-            aw_m = dict(t)
+        # --- W: decisions on the state before the edge
+        push, wpay, w_done = False, None, False
         if self.il:
-            if v['aw_issue'] is not None:
-                self.awq.append(dict(v['aw_issue']))
-                self.aw_ahead = not v['w_can']
-            elif v['w_can']:
-                self.aw_ahead = False
+            issued = self.aw_reg
+            self.aw_reg = None
+            if self.mrg is not None and v['w_mrg_ready']:
+                m, c = self.mrg, self.mrg['ctx']
+                c['acc'][m['slot']] = (m['w']['label'], m['w']['strb'])
+                if m['word_last']:
+                    push, wpay = True, self._slot_pay(c['acc'], m['last'], c['id'])
+                    c['acc'] = {}
+                self.mrg = None
+            if v['w_go']:
+                w, c = self.w_in.d, v['w_ctx']
+                if c is None:
+                    self.wq.remove(v['w_bind'])
+                    c = dict(id=w['wid'], t=v['w_bind'], idx=0, acc={}, aw_sent=False)
+                    self.ctxs.append(c)
+                w_done = c['idx'] == c['t']['orig']['length']
+                self.mrg = dict(ctx=c, w=w, slot=self._slot(c['t'], c['idx']), word_last=word_last(c['t'], c['idx']), last=w_done)
+                if self.mrg['word_last'] and not c['aw_sent']:
+                    self.aw_reg = dict(c['t'])
+                    c['aw_sent'] = True
+                c['idx'] += 1
+                if w_done:
+                    self.ctxs.remove(c)
+            self.w_in.step(inp['wvalid'] and v['w_gate'], dict(inp['w']) if inp['w'] else None, v['w_go'])
+        else:
+            if w_hs:
+                self.acc[self._slot(self.w_eng, self.w_idx)] = (inp['w']['label'], inp['w']['strb'])
+                w_done = self.w_idx == self.w_eng['orig']['length']
+                if v['w_last_word']:
+                    push, wpay = True, self._slot_pay(self.acc, w_done)
+                    self.acc = {}
+                self.w_idx += 1
+            if self.w_eng is None or w_done:       # load of the next transaction
+                self.w_eng = self.wq.pop(0) if self.wq else None
+                self.w_idx = 0
+        self.w_sl.step(push, wpay, sink['m_wready'])
+        # --- AW: input register, then the queue (AXI3: pending store) and the AW slice
+        in_v, in_d = self.aw_in.v, self.aw_in.d
+        in_ready = True if self.il else self.aw_sl.ready_in()
+        self.aw_in.step(aw_hs, self._txn(inp['aw']) if aw_hs else None, in_ready)
+        if self.il:
+            if issued is not None:
+                self.awq.append(issued)
             given = bool(self.awq) and self.aw_sl.ready_in()
             self.aw_sl.step(bool(self.awq), self.awq[0] if self.awq else None, sink['m_awready'])
             if given:
                 self.awq.pop(0)
             self.aw_cnt += int(aw_hs) - int(given)
-            self.run = True
         else:
-            self.aw_sl.step(aw_hs, aw_m, sink['m_awready'])
-        # --- W
-        push, wpay = False, None
-        if self.il:
-            if self.w_stage and v['w_can']:
-                st = self.w_stage
-                if v['w_ctx'] is not None:
-                    c = v['w_ctx']
-                else:
-                    e = v['w_bind']
-                    self.wq.remove(e)
-                    c = dict(id=st['wid'], t=e, idx=0, acc={}, aw_sent=False)
-                    self.ctxs.append(c)
-                o = c['t']['orig']
-                addr = beat_addr(o['addr'], o['size'], o['length'], o['burst'], c['idx'])
-                c['acc'][(addr % MB) // SB] = (st['label'], st['strb'])
-                if word_last(c['t'], c['idx']):
-                    push = True
-                    c['aw_sent'] = True
-                    wpay = self._slot_pay(c['acc'], c['idx'] == o['length'], c['id'])
-                    c['acc'] = {}
-                if c['idx'] == o['length']:
-                    self.ctxs.remove(c)
-                else:
-                    c['idx'] += 1
-                self.w_stage = None
-            if w_hs:
-                self.w_stage = dict(inp['w'])
-        else:
-            head = v['w_head']
-            if w_hs:
-                o = head['orig']
-                addr = beat_addr(o['addr'], o['size'], o['length'], o['burst'], self.w_idx)
-                self.acc[(addr % MB) // SB] = (inp['w']['label'], inp['w']['strb'])
-                if v['w_last_word']:
-                    push = True
-                    wpay = self._slot_pay(self.acc, self.w_idx == o['length'])
-                    self.acc = {}
-                if self.w_idx == o['length']:
-                    self.wq.pop(0)
-                    self.w_idx = 0
-                else:
-                    self.w_idx += 1
-        self.w_sl.step(push, wpay, sink['m_wready'])
+            self.aw_sl.step(in_v, dict(in_d) if in_v else None, sink['m_awready'])
+        if in_v and in_ready:
+            self.wq.append(in_d)
+        self.w_out += int(aw_hs) - int(w_done)
         # --- B
         self.b_sl.step(inp['m_bvalid'], inp['m_b'], sink['s_bready'])
-        # --- AR
-        ar_m = None
-        if ar_hs:
-            a = dict(inp['ar'])
-            a.pop('id', None)
-            t = convert(**a)
-            t['orig'] = dict(a)
-            self.rq.append(t)
-            ar_m = dict(t)
-        self.ar_sl.step(ar_hs, ar_m, sink['m_arready'])
-        # --- R
+        # --- R: decisions on the state before the edge
         spush, spay = False, None
-        rh = v['r_head']
+        r_done = v['r_s_xfer'] and v['r_txn_last']
         if v['r_s_xfer']:
-            o = rh['orig']
-            addr = beat_addr(o['addr'], o['size'], o['length'], o['burst'], self.r_idx)
-            slot = (addr % MB) // SB
             spush = True
-            spay = dict(data=self.word['slots'][slot], resp=self.word['resp'], last=v['r_txn_last'])
+            spay = dict(data=self.word['slots'][self._slot(self.r_eng, self.r_idx)], resp=self.word['resp'], last=v['r_txn_last'])
             if v['r_last_word']:
                 self.word = None
-            if v['r_txn_last']:
-                self.rq.pop(0)
-                self.r_idx = 0
-            else:
-                self.r_idx += 1
+            self.r_idx += 1
+        if self.r_eng is None or r_done:           # load of the next transaction
+            self.r_eng = self.rq.pop(0) if self.rq else None
+            self.r_idx = 0
         self.r_sl.step(spush, spay, sink['s_rready'])
         if mr_hs:
             self.word = dict(slots=list(inp['m_r']['slots']), resp=inp['m_r']['resp'])
+        # --- AR: input register, then the queue and the AR slice
+        in_v, in_d, in_ready = self.ar_in.v, self.ar_in.d, self.ar_sl.ready_in()
+        self.ar_in.step(ar_hs, self._txn(inp['ar']) if ar_hs else None, in_ready)
+        self.ar_sl.step(in_v, dict(in_d) if in_v else None, sink['m_arready'])
+        if in_v and in_ready:
+            self.rq.append(in_d)
+        self.r_out += int(ar_hs) - int(r_done)
         return dict(aw_hs=aw_hs, ar_hs=ar_hs, w_hs=w_hs, mb_hs=mb_hs, mr_hs=mr_hs)

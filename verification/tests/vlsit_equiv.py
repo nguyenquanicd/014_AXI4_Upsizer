@@ -2,7 +2,8 @@
 
 Every flip-flop becomes a port of its register name, so ABC compares all outputs and all next-state functions for every
 register value; no reset state is assumed. It fits changes that keep the registers and their names. The self-test puts a
-bug into the new RTL and has to find a difference.
+bug into the new RTL and has to find a difference. A change of the pipeline (DEC-029 of the specification) moves registers,
+so the RTL after it cannot be compared with the RTL before it.
 Usage: python vlsit_equiv.py [--ref REV] [--only NAME,...] [--jobs N]     (OSS_CAD_SUITE selects the tools)
 """
 import argparse
@@ -85,7 +86,7 @@ def prove(cfg, work, lib, own):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument('--ref', default='7ff078b', help='git revision of the old RTL (default: before the lint cleanup)')
+    ap.add_argument('--ref', default='HEAD', help='git revision of the old RTL (default: the last commit)')
     ap.add_argument('--only', default='')
     ap.add_argument('--jobs', type=int, default=max(1, min(3, (os.cpu_count() or 1) // 4)))
     a = ap.parse_args()

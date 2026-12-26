@@ -5,17 +5,18 @@
  * AI Flow Page : https://github.com/nguyenquanicd/VLSIT_RTL_Generator_AI_Model
  * Date         : 2026-10-28
  * Description  : W path of the AXI4 upsizer: packing and lane steering of the write data (OP-002,
- *                OP-003, REQ-FUNC-008, REQ-FUNC-009). It works on the head of the write transaction
- *                queue. Each accepted S beat is placed in the slot of its address of an
- *                accumulation register (data and strobes; the slots that are not written stay at
- *                zero). When the beat is the last of its M word (or of the transaction) the merged
- *                M beat goes to the W slice, otherwise it stays in the register. A burst that is
- *                not packed completes an M word at every beat, so each S beat becomes one M beat
- *                with its bytes in their byte lane. S-side WREADY is 0 while no transaction is in
- *                the queue (REQ-FUNC-010) and while a beat that completes an M word cannot be taken
- *                by the slice; it depends on registers only (REQ-IF-003). The queue entry is
- *                released with the last beat, so the next transaction follows in the next cycle
- *                (REQ-PERF-001).
+ *                OP-003, REQ-FUNC-008, REQ-FUNC-009). It works on the transaction that the beat
+ *                engine m_vlsit_ups_beat_eng takes from the head of the write transaction queue.
+ *                Each accepted S beat is placed in the slot of its address of an accumulation
+ *                register (data and strobes; the slots that are not written stay at zero). When
+ *                the beat is the last of its M word (or of the transaction) the merged M beat goes
+ *                to the W slice, otherwise it stays in the register. A burst that is not packed
+ *                completes an M word at every beat, so each S beat becomes one M beat with its
+ *                bytes in their byte lane. S-side WREADY is 0 while the engine holds no
+ *                transaction (REQ-FUNC-010) and while a beat that completes an M word cannot be
+ *                taken by the slice; it depends on registers only (REQ-IF-003). The engine takes
+ *                the next queue entry in the cycle of the last beat, so the next transaction
+ *                follows in the next cycle (REQ-PERF-001).
  */
 `timescale 1ns/1ps
 
@@ -33,7 +34,6 @@ module m_vlsit_ups_wr_pack #(
   // Parameter unit: bit
   parameter logic [31:0] PARA_AXI_LEN_W = 8,
   localparam logic [31:0] LPARA_RATIO = PARA_AXI_M_DATA_W / PARA_AXI_S_DATA_W,
-  localparam logic [31:0] LPARA_RATIO_LOG2 = $clog2(PARA_AXI_M_DATA_W / PARA_AXI_S_DATA_W),
   localparam logic [31:0] LPARA_S_BYTES_LOG2 = $clog2(PARA_AXI_S_DATA_W / 8),
   localparam logic [31:0] LPARA_M_BYTES_LOG2 = $clog2(PARA_AXI_M_DATA_W / 8),
   localparam logic [31:0] LPARA_ADDR_LOW_W = (LPARA_M_BYTES_LOG2 > (LPARA_S_BYTES_LOG2 + 4)) ? LPARA_M_BYTES_LOG2 : (LPARA_S_BYTES_LOG2 + 4),
@@ -67,25 +67,19 @@ module m_vlsit_ups_wr_pack #(
   input  wire                          i_beat_ready
 );
   // Internal signal declarations
-  logic [PARA_AXI_LEN_W-1:0]     reg_idx;
-  logic [LPARA_ADDR_LOW_W-1:0]   reg_cur_low;
   logic [PARA_AXI_M_DATA_W-1:0]  reg_acc_data;
   logic [LPARA_M_STRB_W-1:0]     reg_acc_strb;
-  logic [LPARA_RATIO_LOG2-1:0]   w_slot;
   logic                          w_word_last;
   logic                          w_last;
-  logic [LPARA_ADDR_LOW_W-1:0]   w_nxt_low;
+  logic                          w_head_valid;
   logic [LPARA_RATIO-1:0]        w_slot_dec;
   logic                          w_acc;
   logic [PARA_AXI_M_DATA_W-1:0]  w_data_merged;
   logic [LPARA_M_STRB_W-1:0]     w_strb_merged;
 
-  // Slot decode: one write enable per slot (one-hot).
-  assign w_slot_dec = $bits(w_slot_dec)'(1'b1) << w_slot;
-
-  // S-side ready: a transaction is in the queue, and a beat that completes an M word needs the
+  // S-side ready: a transaction is in work, and a beat that completes an M word needs the
   // W slice to be ready. Only registers drive it (no dependence on i_wvalid).
-  assign o_wready = i_head_valid & (~w_word_last | i_beat_ready);
+  assign o_wready = w_head_valid & (~w_word_last | i_beat_ready);
 
   // Accepted S beat.
   assign w_acc = i_wvalid & o_wready;
@@ -95,7 +89,6 @@ module m_vlsit_ups_wr_pack #(
   assign o_beat_data  = w_data_merged;
   assign o_beat_strb  = w_strb_merged;
   assign o_beat_last  = w_last;
-  assign o_head_pop   = w_acc & w_last;
 
   // Merge: the S beat replaces the data and the strobes of its slot in the accumulation register.
   always_comb begin : p_com_merge
@@ -109,45 +102,39 @@ module m_vlsit_ups_wr_pack #(
     end
   end
 
-  // Beat counter and accumulation register: control state, reset to 0. The register is cleared when
+  // Accumulation register: control state, reset to 0. The register is cleared when
   // the beat completes an M word, so the slots that are not written stay at zero.
   always_ff @(posedge i_clk_axi, negedge i_rst_n_axi) begin : p_ff_ctrl
     if (!i_rst_n_axi) begin
-      reg_idx      <= '0;
       reg_acc_data <= '0;
       reg_acc_strb <= '0;
     end else if (w_acc) begin
-      reg_idx      <= w_last ? '0 : (reg_idx + 1'b1);
       reg_acc_data <= w_word_last ? '0 : w_data_merged;
       reg_acc_strb <= w_word_last ? '0 : w_strb_merged;
     end
   end
 
-  // Low address of the next beat of a burst that is not packed. Resetless: the first beat of a
-  // burst reads the start address of the queue head, not this register.
-  always_ff @(posedge i_clk_axi) begin : p_ff_cur
-    if (w_acc)
-      reg_cur_low <= w_nxt_low;
-  end
-
-  // Beat address generator: slot index, end-of-word flag and last-beat flag of the current S beat,
-  // and the next low address for a burst that is not packed.
-  m_vlsit_ups_beat_addr #(
+  // Beat engine: the transaction in work, and the slot, the end-of-word flag and the last-beat flag
+  // of its S beat.
+  m_vlsit_ups_beat_eng #(
     .PARA_AXI_S_DATA_W (PARA_AXI_S_DATA_W),
     .PARA_AXI_M_DATA_W (PARA_AXI_M_DATA_W),
     .PARA_AXI_LEN_W    (PARA_AXI_LEN_W)
-  ) u_beat_addr (
-    .i_pack      (i_head_pack),
-    .i_addr_low  (i_head_addr_low),
-    .i_len       (i_head_len),
-    .i_size      (i_head_size),
-    .i_burst     (i_head_burst),
-    .i_idx       (reg_idx),
-    .i_cur_low   (reg_cur_low),
-    .o_slot      (w_slot),
-    .o_word_last (w_word_last),
-    .o_last      (w_last),
-    .o_nxt_low   (w_nxt_low)
+  ) u_beat_eng (
+    .i_clk_axi       (i_clk_axi),
+    .i_rst_n_axi     (i_rst_n_axi),
+    .i_head_valid    (i_head_valid),
+    .i_head_pack     (i_head_pack),
+    .i_head_addr_low (i_head_addr_low),
+    .i_head_size     (i_head_size),
+    .i_head_len      (i_head_len),
+    .i_head_burst    (i_head_burst),
+    .o_head_pop      (o_head_pop),
+    .i_advance       (w_acc),
+    .o_valid         (w_head_valid),
+    .o_slot_dec      (w_slot_dec),
+    .o_word_last     (w_word_last),
+    .o_last          (w_last)
   );
 
 endmodule

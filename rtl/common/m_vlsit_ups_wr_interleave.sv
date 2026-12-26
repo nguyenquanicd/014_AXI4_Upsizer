@@ -4,23 +4,27 @@
  * AI Flow      : VLSIT RTL Generator AI Automation Flow
  * AI Flow Page : https://github.com/nguyenquanicd/VLSIT_RTL_Generator_AI_Model
  * Date         : 2026-10-28
- * Description  : W path of the AXI3 upsizer with write data interleave (OP-009, REQ-FUNC-018). A
- *                one-beat stage takes the S-side W beat when WREADY is 1 (the stage is empty or its
- *                beat is converted in this cycle, and an AW is pending or a context is active), so
- *                WREADY depends on registers only. In the next cycle the beat is converted if it
- *                finds its context: the active context with the same ID, or, when there is none and
- *                a context is free, a new context bound to the oldest pending AW with the same AWID
- *                (found in the pending store, then taken out of it). A beat that finds no context
- *                stays in the stage. Each context holds its attributes, beat counter, low address
- *                and accumulation register, and converts its beats as m_vlsit_ups_wr_pack does
- *                (packing or lane steering). An M beat is issued when its M word is complete, with
- *                the WID of the context, so M beats of different contexts come in the order of
- *                completion. The converted AW of a transaction is kept in its context and is issued
- *                when its first M beat is complete in the stage, also while the W slice is busy, so
- *                the M-side AW order is always the order of the first data items (IHI 0022B 8.5).
- *                The context is released with the last beat of its transaction
- *                (o_txn_done). The context registers other than the valid flags have no reset and
- *                are read only while the flag is 1 (SEQ-04).
+ * Description  : W path of the AXI3 upsizer with write data interleave (OP-009, REQ-FUNC-018,
+ *                DEC-029). The S-side W beat goes into a register slice; WREADY is 1 when the
+ *                slice has room and an AW is pending or a context is active, so it depends on
+ *                registers only. Step 1, the lookup: the beat finds its context, the active one
+ *                with the same ID, or, when there is none and one is free, a new context bound to
+ *                the oldest pending AW with the same AWID (found in the pending store, then taken
+ *                out of it). A beat that finds no context stays in the slice. The ID compares of a
+ *                beat are done in the cycle before it reaches this step and their results are
+ *                registers. Each context holds the state of its next beat (slot, end-of-word flag,
+ *                last-beat flag), calculated in the cycle before; the pending store holds the
+ *                state of the first two beats, so a new context needs no calculation either. The
+ *                context advances in this step and is released with the last beat of its
+ *                transaction (o_txn_done). Step 2, the merge: the beat is put into its slot of the
+ *                accumulation register of its context, or gives the M beat when its M word is
+ *                complete; it waits there when the W slice is busy. M beats of different contexts
+ *                come in the order of completion with the WID of the context. The converted AW is
+ *                kept in its context and is given out for one cycle when the beat of its first M
+ *                beat enters step 2, so the M-side AW order is always the order of the first data
+ *                items (IHI 0022B 8.5) and a busy AW channel never stalls the data. The registers
+ *                other than the valid flags have no reset and are read only while the flag is 1
+ *                (SEQ-04).
  */
 `timescale 1ns/1ps
 
@@ -57,7 +61,8 @@ module m_vlsit_ups_wr_interleave #(
   localparam logic [31:0] LPARA_ADDR_LOW_W = (LPARA_M_BYTES_LOG2 > (LPARA_S_BYTES_LOG2 + 4)) ? LPARA_M_BYTES_LOG2 : (LPARA_S_BYTES_LOG2 + 4),
   localparam logic [31:0] LPARA_S_STRB_W = PARA_AXI_S_DATA_W / 8,
   localparam logic [31:0] LPARA_M_STRB_W = PARA_AXI_M_DATA_W / 8,
-  localparam logic [31:0] LPARA_CTX_IDX_W = (PARA_AXI_WR_INTERLEAVE_DEPTH > 1) ? $clog2(PARA_AXI_WR_INTERLEAVE_DEPTH) : 1
+  localparam logic [31:0] LPARA_STATE_W = 6 + (3 * LPARA_ADDR_LOW_W) + PARA_AXI_LEN_W,
+  localparam logic [31:0] LPARA_IN_W = PARA_AXI_ID_W + PARA_AXI_S_DATA_W + LPARA_S_STRB_W
 ) (
   // Clock and reset
   input  wire                          i_clk_axi,
@@ -66,12 +71,13 @@ module m_vlsit_ups_wr_interleave #(
   // Pending store
   input  wire                          i_pend_any,
   output logic [PARA_AXI_ID_W-1:0]     o_find_id,
+  output logic                         o_nxt_load,
+  output logic [PARA_AXI_ID_W-1:0]     o_nxt_id,
   input  wire                          i_find_hit,
-  input  wire                          i_find_pack,
-  input  wire  [LPARA_ADDR_LOW_W-1:0]  i_find_addr_low,
-  input  wire  [2:0]                   i_find_size,
-  input  wire  [PARA_AXI_LEN_W-1:0]    i_find_len,
-  input  wire  [1:0]                   i_find_burst,
+  input  wire  [LPARA_RATIO_LOG2-1:0]  i_find_slot,
+  input  wire                          i_find_word_last,
+  input  wire                          i_find_last,
+  input  wire  [LPARA_STATE_W-1:0]     i_find_state,
   input  wire  [PARA_AW_PAYLOAD_W-1:0] i_find_aw,
   output logic                         o_take_en,
 
@@ -98,246 +104,270 @@ module m_vlsit_ups_wr_interleave #(
   // Transaction status
   output logic                         o_txn_done
 );
-  // Internal signal declarations: the one-beat stage
-  logic                          reg_stage_valid;
-  logic [PARA_AXI_ID_W-1:0]      reg_stage_id;
-  logic [PARA_AXI_S_DATA_W-1:0]  reg_stage_data;
-  logic [LPARA_S_STRB_W-1:0]     reg_stage_strb;
-  logic                          w_stage_load;
+  // Internal signal declarations: the input slice
+  logic                          w_gate;
+  logic                          w_in_ready;
+  logic                          w_in_valid;
+  logic [PARA_AXI_ID_W-1:0]      w_in_id;
+  logic [PARA_AXI_S_DATA_W-1:0]  w_in_data;
+  logic [LPARA_S_STRB_W-1:0]     w_in_strb;
+  logic [PARA_AXI_ID_W-1:0]      reg_skid_id;
+  logic [PARA_AXI_ID_W-1:0]      w_nxt_id;
+  logic                          w_nxt_load;
+  logic                          w_nxt_same;
 
-  // Internal signal declarations: the write contexts
-  logic                          reg_ctx_valid    [PARA_AXI_WR_INTERLEAVE_DEPTH-1:0];
+  // Internal signal declarations: the write contexts. The state vector is the one of
+  // m_vlsit_ups_beat_first and belongs to the next beat of the context.
+  logic [PARA_AXI_WR_INTERLEAVE_DEPTH-1:0] reg_ctx_valid;
+  logic [PARA_AXI_WR_INTERLEAVE_DEPTH-1:0] reg_ctx_aw_sent;
   logic [PARA_AXI_ID_W-1:0]      reg_ctx_id       [PARA_AXI_WR_INTERLEAVE_DEPTH-1:0];
-  logic                          reg_ctx_pack     [PARA_AXI_WR_INTERLEAVE_DEPTH-1:0];
-  logic [LPARA_ADDR_LOW_W-1:0]   reg_ctx_addr_low [PARA_AXI_WR_INTERLEAVE_DEPTH-1:0];
-  logic [2:0]                    reg_ctx_size     [PARA_AXI_WR_INTERLEAVE_DEPTH-1:0];
-  logic [PARA_AXI_LEN_W-1:0]     reg_ctx_len      [PARA_AXI_WR_INTERLEAVE_DEPTH-1:0];
-  logic [1:0]                    reg_ctx_burst    [PARA_AXI_WR_INTERLEAVE_DEPTH-1:0];
-  logic [PARA_AXI_LEN_W-1:0]     reg_ctx_idx      [PARA_AXI_WR_INTERLEAVE_DEPTH-1:0];
-  logic [LPARA_ADDR_LOW_W-1:0]   reg_ctx_cur_low  [PARA_AXI_WR_INTERLEAVE_DEPTH-1:0];
+  logic [LPARA_STATE_W-1:0]      reg_ctx_state    [PARA_AXI_WR_INTERLEAVE_DEPTH-1:0];
+  logic [PARA_AW_PAYLOAD_W-1:0]  reg_ctx_aw       [PARA_AXI_WR_INTERLEAVE_DEPTH-1:0];
   logic [PARA_AXI_M_DATA_W-1:0]  reg_ctx_acc_data [PARA_AXI_WR_INTERLEAVE_DEPTH-1:0];
   logic [LPARA_M_STRB_W-1:0]     reg_ctx_acc_strb [PARA_AXI_WR_INTERLEAVE_DEPTH-1:0];
-  logic [PARA_AW_PAYLOAD_W-1:0]  reg_ctx_aw       [PARA_AXI_WR_INTERLEAVE_DEPTH-1:0];
-  logic                          reg_ctx_aw_sent  [PARA_AXI_WR_INTERLEAVE_DEPTH-1:0];
 
-  // Internal signal declarations: context search and selection
-  logic [PARA_AXI_WR_INTERLEAVE_DEPTH-1:0] w_ctx_match;
+  // Internal signal declarations: step 1, the lookup
+  logic [PARA_AXI_WR_INTERLEAVE_DEPTH-1:0] reg_ctx_match;
   logic [PARA_AXI_WR_INTERLEAVE_DEPTH-1:0] w_ctx_free;
-  logic [LPARA_CTX_IDX_W-1:0]    w_match_idx;
-  logic [LPARA_CTX_IDX_W-1:0]    w_free_idx;
-  logic [LPARA_CTX_IDX_W-1:0]    w_sel_idx;
   logic                          w_any_match;
-  logic                          w_any_free;
-  logic                          w_any_ctx;
-  logic                          w_bind;
-  logic                          w_use;
-  logic                          w_sel_pack;
-  logic [LPARA_ADDR_LOW_W-1:0]   w_sel_addr_low;
-  logic [2:0]                    w_sel_size;
-  logic [PARA_AXI_LEN_W-1:0]     w_sel_len;
-  logic [1:0]                    w_sel_burst;
-  logic [PARA_AXI_LEN_W-1:0]     w_sel_beat;
-  logic [LPARA_ADDR_LOW_W-1:0]   w_sel_cur_low;
-  logic [PARA_AXI_M_DATA_W-1:0]  w_sel_acc_data;
-  logic [LPARA_M_STRB_W-1:0]     w_sel_acc_strb;
-  logic [PARA_AW_PAYLOAD_W-1:0]  w_sel_aw;
-  logic                          w_sel_aw_sent;
-
-  // Internal signal declarations: conversion of the staged beat
+  logic                          w_step_en;
+  logic                          w_start;
+  logic                          w_go;
   logic [LPARA_RATIO_LOG2-1:0]   w_slot;
   logic                          w_word_last;
   logic                          w_last;
-  logic [LPARA_ADDR_LOW_W-1:0]   w_nxt_low;
+  logic                          w_aw_sent;
+  logic [PARA_AW_PAYLOAD_W-1:0]  w_aw;
+
+  // Internal signal declarations: step 2, the merge
+  logic                          reg_mrg_valid;
+  logic [PARA_AXI_WR_INTERLEAVE_DEPTH-1:0] reg_mrg_ctx;
+  logic                          reg_mrg_new;
+  logic [LPARA_RATIO_LOG2-1:0]   reg_mrg_slot;
+  logic                          reg_mrg_word_last;
+  logic                          reg_mrg_last;
+  logic [PARA_AXI_ID_W-1:0]      reg_mrg_id;
+  logic [PARA_AXI_S_DATA_W-1:0]  reg_mrg_data;
+  logic [LPARA_S_STRB_W-1:0]     reg_mrg_strb;
+  logic                          reg_aw_valid;
+  logic [PARA_AW_PAYLOAD_W-1:0]  reg_aw;
+  logic                          w_mrg_ready;
   logic [LPARA_RATIO-1:0]        w_slot_dec;
-  logic                          reg_stage_aw_sent;
-  logic                          w_first_m;
-  logic                          w_proc;
+  logic [PARA_AXI_M_DATA_W-1:0]  w_acc_data;
+  logic [LPARA_M_STRB_W-1:0]     w_acc_strb;
   logic [PARA_AXI_M_DATA_W-1:0]  w_data_merged;
   logic [LPARA_M_STRB_W-1:0]     w_strb_merged;
 
-  // Slot decode: one write enable per slot (one-hot).
-  assign w_slot_dec = $bits(w_slot_dec)'(1'b1) << w_slot;
+  // S-side ready: the input slice has room, and an AW is pending or a context is active. Only
+  // registers drive it (no dependence on i_wvalid).
+  assign w_gate   = i_pend_any | (|reg_ctx_valid);
+  assign o_wready = w_in_ready & w_gate;
 
-  // Context availability and binding: a context exists for the staged beat when one has its ID, or
-  // when a free context can bind the oldest pending AW with that ID.
-  assign w_any_match = |w_ctx_match;
-  assign w_any_free  = |w_ctx_free;
-  assign w_any_ctx   = ~(&w_ctx_free);
-  assign w_bind      = reg_stage_valid & ~w_any_match & w_any_free & i_find_hit;
-  assign w_use       = reg_stage_valid & (w_any_match | w_bind);
-  assign w_sel_idx   = w_any_match ? w_match_idx : w_free_idx;
+  // Next beat of the input slice: the slice takes a new beat into its output when it is empty or
+  // its beat goes on, from the skid register when that is in use (its ready is 0), else from the
+  // input. The copy of the skid ID follows the input while the slice is ready.
+  assign w_nxt_load = ~w_in_valid | w_go;
+  assign w_nxt_id   = w_in_ready ? i_wid : reg_skid_id;
+  assign w_nxt_same = (w_nxt_id == w_in_id);
 
-  // First M beat of the transaction: it completes an M word and the AW is not issued yet. The
-  // staged beat is the next M beat, so its AW can go ahead while the W slice is busy.
-  assign w_first_m = w_word_last & ~w_sel_aw_sent & ~reg_stage_aw_sent;
+  // Copy of the ID in the skid register of the input slice, resetless as that register.
+  always_ff @(posedge i_clk_axi) begin : p_ff_skid_id
+    if (w_in_ready)
+      reg_skid_id <= i_wid;
+  end
 
-  // Conversion step: the staged beat is converted when it has its context and, if it completes an
-  // M word, the W slice is ready. The AW channel never stalls it.
-  assign w_proc = w_use & (~w_word_last | i_beat_ready);
+  // Lookup result: a context exists for the beat when one has its ID, or when a free context can
+  // bind the oldest pending AW with that ID. The beat goes on when step 2 can take it.
+  assign w_any_match = |reg_ctx_match;
+  assign w_step_en   = w_in_valid & w_mrg_ready;
+  assign w_start     = w_step_en & ~w_any_match & i_find_hit & ~(&reg_ctx_valid);
+  assign w_go        = w_start | (w_step_en & w_any_match);
 
-  // S-side ready: the stage is empty or being emptied, and an AW is pending or a context is active.
-  // Only registers drive it (no dependence on i_wvalid).
-  assign o_wready     = (~reg_stage_valid | w_proc) & (i_pend_any | w_any_ctx);
-  assign w_stage_load = i_wvalid & o_wready;
+  // Step 2 is free, or its beat leaves: a beat that completes an M word needs the W slice. The AW
+  // channel never stalls it.
+  assign w_mrg_ready = ~reg_mrg_valid | ~reg_mrg_word_last | i_beat_ready;
 
   // Output mapping.
-  assign o_find_id    = reg_stage_id;
-  assign o_take_en    = w_proc & ~w_any_match;
-  assign o_txn_done   = w_proc & w_last;
-  assign o_aw_valid   = w_use & w_first_m;
-  assign o_aw_data    = w_sel_aw;
-  assign o_beat_valid = w_proc & w_word_last;
-  assign o_beat_id    = reg_stage_id;
+  assign o_find_id    = w_in_id;
+  assign o_nxt_load   = w_nxt_load;
+  assign o_nxt_id     = w_nxt_id;
+  assign o_take_en    = w_start;
+  assign o_txn_done   = w_go & w_last;
+  assign o_aw_valid   = reg_aw_valid;
+  assign o_aw_data    = reg_aw;
+  assign o_beat_valid = reg_mrg_valid & reg_mrg_word_last;
+  assign o_beat_id    = reg_mrg_id;
   assign o_beat_data  = w_data_merged;
   assign o_beat_strb  = w_strb_merged;
-  assign o_beat_last  = w_last;
+  assign o_beat_last  = reg_mrg_last;
 
-  // Context search: the context with the ID of the staged beat, and the first free context (the
-  // lowest index wins).
-  always_comb begin : p_com_search
-    w_ctx_match = '0;
-    w_ctx_free  = '0;
-    w_match_idx = '0;
-    w_free_idx  = '0;
-    for (int ctx = 0; ctx < PARA_AXI_WR_INTERLEAVE_DEPTH; ctx++) begin
-      w_ctx_match[ctx] = reg_ctx_valid[ctx] & (reg_ctx_id[ctx] == reg_stage_id);
-      w_ctx_free[ctx]  = ~reg_ctx_valid[ctx];
-    end
-    for (int ctx = PARA_AXI_WR_INTERLEAVE_DEPTH - 1; ctx >= 0; ctx--) begin
-      if (w_ctx_match[ctx])
-        w_match_idx = $bits(w_match_idx)'($unsigned(ctx));
-      if (w_ctx_free[ctx])
-        w_free_idx = $bits(w_free_idx)'($unsigned(ctx));
-    end
-  end
-
-  // Context selection: a matching context supplies its state; a new context starts from the pending
-  // entry with beat 0 and an empty accumulation register.
+  // Beat fields of step 1: AND-OR select of the matching context; a beat that starts a context
+  // takes the fields of the first beat from the pending entry. The slot is in the low address,
+  // which starts at bit 2 of the state.
   always_comb begin : p_com_sel
-    w_sel_pack     = i_find_pack;
-    w_sel_addr_low = i_find_addr_low;
-    w_sel_size     = i_find_size;
-    w_sel_len      = i_find_len;
-    w_sel_burst    = i_find_burst;
-    w_sel_beat     = '0;
-    w_sel_cur_low  = '0;
-    w_sel_acc_data = '0;
-    w_sel_acc_strb = '0;
-    w_sel_aw       = i_find_aw;
-    w_sel_aw_sent  = 1'b0;
-    if (w_any_match) begin
-      w_sel_pack     = reg_ctx_pack[w_match_idx];
-      w_sel_addr_low = reg_ctx_addr_low[w_match_idx];
-      w_sel_size     = reg_ctx_size[w_match_idx];
-      w_sel_len      = reg_ctx_len[w_match_idx];
-      w_sel_burst    = reg_ctx_burst[w_match_idx];
-      w_sel_beat     = reg_ctx_idx[w_match_idx];
-      w_sel_cur_low  = reg_ctx_cur_low[w_match_idx];
-      w_sel_acc_data = reg_ctx_acc_data[w_match_idx];
-      w_sel_acc_strb = reg_ctx_acc_strb[w_match_idx];
-      w_sel_aw       = reg_ctx_aw[w_match_idx];
-      w_sel_aw_sent  = reg_ctx_aw_sent[w_match_idx];
+    w_slot      = i_find_slot & {LPARA_RATIO_LOG2{~w_any_match}};
+    w_word_last = i_find_word_last & ~w_any_match;
+    w_last      = i_find_last & ~w_any_match;
+    w_aw_sent   = 1'b0;
+    w_aw        = i_find_aw & {PARA_AW_PAYLOAD_W{~w_any_match}};
+    for (int ctx = 0; ctx < PARA_AXI_WR_INTERLEAVE_DEPTH; ctx++) begin
+      w_slot      = w_slot | (reg_ctx_state[ctx][2 + LPARA_S_BYTES_LOG2 +: LPARA_RATIO_LOG2] & {LPARA_RATIO_LOG2{reg_ctx_match[ctx]}});
+      w_word_last = w_word_last | (reg_ctx_state[ctx][1] & reg_ctx_match[ctx]);
+      w_last      = w_last | (reg_ctx_state[ctx][0] & reg_ctx_match[ctx]);
+      w_aw_sent   = w_aw_sent | (reg_ctx_aw_sent[ctx] & reg_ctx_match[ctx]);
+      w_aw        = w_aw | (reg_ctx_aw[ctx] & {PARA_AW_PAYLOAD_W{reg_ctx_match[ctx]}});
     end
   end
 
-  // Merge: the staged beat replaces the data and the strobes of its slot in the selected
-  // accumulation register.
+  // Valid flags of step 2 and of the AW that goes with the first M beat: control state, reset to 0.
+  // The AW is given out for one cycle, also when its beat waits for the W slice.
+  always_ff @(posedge i_clk_axi, negedge i_rst_n_axi) begin : p_ff_mrg_ctrl
+    if (!i_rst_n_axi) begin
+      reg_mrg_valid <= 1'b0;
+      reg_aw_valid  <= 1'b0;
+    end else begin
+      if (w_mrg_ready)
+        reg_mrg_valid <= w_go;
+      reg_aw_valid <= w_go & w_word_last & ~w_aw_sent;
+    end
+  end
+
+  // Payload of step 2, resetless: used only while the valid flags are 1.
+  always_ff @(posedge i_clk_axi) begin : p_ff_mrg_payload
+    if (w_mrg_ready) begin
+      reg_mrg_ctx       <= w_any_match ? reg_ctx_match : w_ctx_free;
+      reg_mrg_new       <= ~w_any_match;
+      reg_mrg_slot      <= w_slot;
+      reg_mrg_word_last <= w_word_last;
+      reg_mrg_last      <= w_last;
+      reg_mrg_id        <= w_in_id;
+      reg_mrg_data      <= w_in_data;
+      reg_mrg_strb      <= w_in_strb;
+      reg_aw            <= w_aw;
+    end
+  end
+
+  // Slot decode: one write enable per slot (one-hot).
+  assign w_slot_dec = $bits(w_slot_dec)'(1'b1) << reg_mrg_slot;
+
+  // Merge: the beat replaces the data and the strobes of its slot in the accumulation register of
+  // its context; the first beat of a transaction starts from zero.
   always_comb begin : p_com_merge
-    w_data_merged = w_sel_acc_data;
-    w_strb_merged = w_sel_acc_strb;
+    w_acc_data = '0;
+    w_acc_strb = '0;
+    for (int ctx = 0; ctx < PARA_AXI_WR_INTERLEAVE_DEPTH; ctx++) begin
+      w_acc_data = w_acc_data | (reg_ctx_acc_data[ctx] & {PARA_AXI_M_DATA_W{reg_mrg_ctx[ctx] & ~reg_mrg_new}});
+      w_acc_strb = w_acc_strb | (reg_ctx_acc_strb[ctx] & {LPARA_M_STRB_W{reg_mrg_ctx[ctx] & ~reg_mrg_new}});
+    end
+    w_data_merged = w_acc_data;
+    w_strb_merged = w_acc_strb;
     for (int slt = 0; slt < LPARA_RATIO; slt++) begin
       if (w_slot_dec[slt]) begin
-        w_data_merged[slt*PARA_AXI_S_DATA_W +: PARA_AXI_S_DATA_W] = reg_stage_data;
-        w_strb_merged[slt*LPARA_S_STRB_W +: LPARA_S_STRB_W]       = reg_stage_strb;
+        w_data_merged[slt*PARA_AXI_S_DATA_W +: PARA_AXI_S_DATA_W] = reg_mrg_data;
+        w_strb_merged[slt*LPARA_S_STRB_W +: LPARA_S_STRB_W]       = reg_mrg_strb;
       end
     end
   end
 
-  // Stage valid flag: control state, reset to 0. A new beat has priority over the release.
-  always_ff @(posedge i_clk_axi, negedge i_rst_n_axi) begin : p_ff_stage_ctrl
-    if (!i_rst_n_axi)
-      reg_stage_valid <= 1'b0;
-    else if (w_stage_load)
-      reg_stage_valid <= 1'b1;
-    else if (w_proc)
-      reg_stage_valid <= 1'b0;
-  end
-
-  // AW-sent flag of the stage: the AW of the staged beat went ahead of the beat. Control state,
-  // reset to 0, cleared when the beat is converted.
-  always_ff @(posedge i_clk_axi, negedge i_rst_n_axi) begin : p_ff_stage_aw
-    if (!i_rst_n_axi)
-      reg_stage_aw_sent <= 1'b0;
-    else if (w_proc)
-      reg_stage_aw_sent <= 1'b0;
-    else if (o_aw_valid)
-      reg_stage_aw_sent <= 1'b1;
-  end
-
-  // Stage payload, resetless: used only while reg_stage_valid is 1.
-  always_ff @(posedge i_clk_axi) begin : p_ff_stage_payload
-    if (w_stage_load) begin
-      reg_stage_id   <= i_wid;
-      reg_stage_data <= i_wdata;
-      reg_stage_strb <= i_wstrb;
-    end
-  end
-
-  // One register set per context. The context that converts the staged beat is updated: it becomes
-  // valid (or free again after the last beat of its transaction), keeps its attributes, advances
-  // its beat counter and low address, and keeps the accumulation register or clears it when the
-  // beat completed an M word.
+  // One register set per context. Step 1 binds it or advances its state; step 2 updates its
+  // accumulation register.
   for (genvar gen_idx = 0; gen_idx < PARA_AXI_WR_INTERLEAVE_DEPTH; gen_idx++) begin : gen_ctx
-    logic w_upd;
+    logic                     w_bind;
+    logic                     w_advance;
+    logic                     w_acc_upd;
+    logic                     w_match_nxt;
+    logic [LPARA_STATE_W-1:0] w_state_nxt;
 
-    // Update select: this context converts the staged beat in this cycle.
-    assign w_upd = w_proc & (w_sel_idx == $bits(w_sel_idx)'($unsigned(gen_idx)));
+    // Match of the next beat of the slice: with the ID that the context gets when it starts with
+    // the current beat, else with its own ID while it stays active. A beat that waits keeps its
+    // match, because only the beat in this step changes a context.
+    always_comb begin : p_com_match
+      w_match_nxt = reg_ctx_match[gen_idx];
+      if (w_nxt_load) begin
+        case ({w_bind, w_advance})
+          2'b10:   w_match_nxt = ~i_find_last & w_nxt_same;
+          2'b01:   w_match_nxt = ~reg_ctx_state[gen_idx][0] & (reg_ctx_id[gen_idx] == w_nxt_id);
+          default: w_match_nxt = reg_ctx_valid[gen_idx] & (reg_ctx_id[gen_idx] == w_nxt_id);
+        endcase
+      end
+    end
 
-    // Valid flag of the context: control state, reset to 0.
+    // Match register, resetless: read only while the slice holds a beat.
+    always_ff @(posedge i_clk_axi) begin : p_ff_match
+      reg_ctx_match[gen_idx] <= w_match_nxt;
+    end
+
+    if (gen_idx == 0) begin : gen_first
+      // The first context is taken when it is free.
+      assign w_ctx_free[gen_idx] = ~reg_ctx_valid[gen_idx];
+    end else begin : gen_other
+      // The free context with the lowest index is taken (one-hot).
+      assign w_ctx_free[gen_idx] = ~reg_ctx_valid[gen_idx] & (&reg_ctx_valid[gen_idx-1:0]);
+    end
+
+    // Update selects: this context starts with the beat, converts it, or keeps its merged data.
+    assign w_bind    = w_start & w_ctx_free[gen_idx];
+    assign w_advance = w_step_en & reg_ctx_match[gen_idx];
+    assign w_acc_upd = reg_mrg_valid & w_mrg_ready & reg_mrg_ctx[gen_idx];
+
+    // Valid flag of the context: control state, reset to 0. A transaction of one beat never makes
+    // its context active.
     always_ff @(posedge i_clk_axi, negedge i_rst_n_axi) begin : p_ff_valid
       if (!i_rst_n_axi)
         reg_ctx_valid[gen_idx] <= 1'b0;
-      else if (w_upd)
-        reg_ctx_valid[gen_idx] <= ~w_last;
+      else if (w_bind)
+        reg_ctx_valid[gen_idx] <= ~i_find_last;
+      else if (w_advance)
+        reg_ctx_valid[gen_idx] <= ~reg_ctx_state[gen_idx][0];
     end
 
-    // Context payload, resetless: read only while the valid flag of the context is 1.
+    // Context payload, resetless: read only while the valid flag of the context is 1. A context
+    // that is not active follows the pending entry of the beat, so the binding only sets the valid
+    // flag and the search result is not in the enable of the payload.
     always_ff @(posedge i_clk_axi) begin : p_ff_payload
-      if (w_upd) begin
-        reg_ctx_id[gen_idx]       <= reg_stage_id;
-        reg_ctx_pack[gen_idx]     <= w_sel_pack;
-        reg_ctx_addr_low[gen_idx] <= w_sel_addr_low;
-        reg_ctx_size[gen_idx]     <= w_sel_size;
-        reg_ctx_len[gen_idx]      <= w_sel_len;
-        reg_ctx_burst[gen_idx]    <= w_sel_burst;
-        reg_ctx_idx[gen_idx]      <= w_last ? '0 : (w_sel_beat + 1'b1);
-        reg_ctx_cur_low[gen_idx]  <= w_nxt_low;
-        reg_ctx_acc_data[gen_idx] <= w_word_last ? '0 : w_data_merged;
-        reg_ctx_acc_strb[gen_idx] <= w_word_last ? '0 : w_strb_merged;
-        reg_ctx_aw[gen_idx]       <= w_sel_aw;
-        reg_ctx_aw_sent[gen_idx]  <= w_sel_aw_sent | w_word_last;
+      if (w_in_valid & ~reg_ctx_valid[gen_idx]) begin
+        reg_ctx_id[gen_idx]      <= w_in_id;
+        reg_ctx_aw[gen_idx]      <= i_find_aw;
+        reg_ctx_state[gen_idx]   <= i_find_state;
+        reg_ctx_aw_sent[gen_idx] <= i_find_word_last;
+      end else if (w_advance) begin
+        reg_ctx_state[gen_idx]   <= w_state_nxt;
+        reg_ctx_aw_sent[gen_idx] <= reg_ctx_aw_sent[gen_idx] | reg_ctx_state[gen_idx][1];
       end
     end
+
+    // Accumulation register, resetless: read only after the first beat of the transaction wrote it.
+    // It is cleared when the beat completes an M word.
+    always_ff @(posedge i_clk_axi) begin : p_ff_acc
+      if (w_acc_upd) begin
+        reg_ctx_acc_data[gen_idx] <= reg_mrg_word_last ? '0 : w_data_merged;
+        reg_ctx_acc_strb[gen_idx] <= reg_mrg_word_last ? '0 : w_strb_merged;
+      end
+    end
+
+    // State of the beat after the next one.
+    m_vlsit_ups_beat_nxt #(
+      .PARA_AXI_S_DATA_W (PARA_AXI_S_DATA_W),
+      .PARA_AXI_M_DATA_W (PARA_AXI_M_DATA_W),
+      .PARA_AXI_LEN_W    (PARA_AXI_LEN_W)
+    ) u_beat_nxt (
+      .i_state (reg_ctx_state[gen_idx]),
+      .o_state (w_state_nxt)
+    );
   end
 
-  // Beat address generator: slot index, end-of-word flag and last-beat flag of the current S beat,
-  // and the next low address for a burst that is not packed.
-  m_vlsit_ups_beat_addr #(
-    .PARA_AXI_S_DATA_W (PARA_AXI_S_DATA_W),
-    .PARA_AXI_M_DATA_W (PARA_AXI_M_DATA_W),
-    .PARA_AXI_LEN_W    (PARA_AXI_LEN_W)
-  ) u_beat_addr (
-    .i_pack      (w_sel_pack),
-    .i_addr_low  (w_sel_addr_low),
-    .i_len       (w_sel_len),
-    .i_size      (w_sel_size),
-    .i_burst     (w_sel_burst),
-    .i_idx       (w_sel_beat),
-    .i_cur_low   (w_sel_cur_low),
-    .o_slot      (w_slot),
-    .o_word_last (w_word_last),
-    .o_last      (w_last),
-    .o_nxt_low   (w_nxt_low)
+  // Input slice of the S-side W channel.
+  m_vlsit_ups_slice #(
+    .PARA_SLICE_W (LPARA_IN_W)
+  ) u_in_slice (
+    .i_clk_axi   (i_clk_axi),
+    .i_rst_n_axi (i_rst_n_axi),
+    .i_valid     (i_wvalid & w_gate),
+    .i_data      ({i_wid, i_wdata, i_wstrb}),
+    .o_ready     (w_in_ready),
+    .o_valid     (w_in_valid),
+    .o_data      ({w_in_id, w_in_data, w_in_strb}),
+    .i_ready     (w_go)
   );
 
 endmodule

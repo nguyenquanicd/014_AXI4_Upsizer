@@ -5,13 +5,16 @@
  * AI Flow Page : https://github.com/nguyenquanicd/VLSIT_RTL_Generator_AI_Model
  * Date         : 2026-10-28
  * Description  : Read path of the AXI upsizer: AR and R channels (section 5.1 of the
- *                specification). The AR is classified and converted by m_vlsit_ups_attribute, its
- *                S-side attributes are kept in the read queue (m_vlsit_sfifo_1clk) for the R path,
- *                and the converted AR goes through the AR slice. An AR is accepted when the queue
- *                has room and the AR slice is ready (REQ-PARAM-003). The R path
+ *                specification). The AR is classified by m_vlsit_ups_classify, registered by its
+ *                input slice and converted by m_vlsit_ups_attribute in the next cycle (DEC-029),
+ *                its S-side attributes are kept in the read queue (m_vlsit_sfifo_1clk) for the R
+ *                path, and the converted AR goes through the AR slice. An AR is accepted when its
+ *                input slice has room and the outstanding limit is not reached (REQ-PARAM-003); it
+ *                counts until its last S beat goes to the R slice. The R path
  *                m_vlsit_ups_rd_unpack takes the M-side read data in the order of the queue (no
- *                interleave, ASM-002), gives the S beats to the R slice and releases the queue
- *                entry with the last S beat. Every channel is registered by a slice (REQ-RTL-002).
+ *                interleave, ASM-002), gives the S beats to the R slice and takes a queue entry
+ *                when it starts the transaction. Every channel is registered by a slice (REQ-
+ *                RTL-002).
  */
 `timescale 1ns/1ps
 
@@ -50,6 +53,7 @@ module m_vlsit_ups_rd_path #(
   localparam logic [31:0] LPARA_ENTRY_W = 1 + LPARA_ADDR_LOW_W + 3 + PARA_AXI_LEN_W + 2,
   localparam logic [31:0] LPARA_AR_W = PARA_AXI_ID_W + PARA_AXI_ADDR_W + PARA_AXI_LEN_W + 3 + 2 + PARA_AXI_LOCK_W + 4 + 3 + 4 + 4,
   localparam logic [31:0] LPARA_R_W = PARA_AXI_ID_W + PARA_AXI_S_DATA_W + 2 + 1,
+  localparam logic [31:0] LPARA_SEL_W = 3,
   localparam logic [31:0] LPARA_CNT_W = $clog2(PARA_AXI_RD_OUTSTANDING_DEPTH + 1)
 ) (
   // Clock and reset
@@ -99,6 +103,25 @@ module m_vlsit_ups_rd_path #(
   input  wire  [1:0]                   i_m_r_resp,
   output logic                         o_m_r_ready
 );
+  // Internal signal declarations: the input register of the AR channel
+  logic                           w_s_ar_full;
+  logic                           w_s_ar_slice_ready;
+  logic                           w_s_ar_acc;
+  logic [LPARA_SEL_W-1:0]         w_s_ar_sel;
+  logic                           w_in_ar_valid;
+  logic                           w_in_ar_ready;
+  logic [LPARA_SEL_W-1:0]         w_in_ar_sel;
+  logic [PARA_AXI_ID_W-1:0]       w_in_ar_id;
+  logic [PARA_AXI_ADDR_W-1:0]     w_in_ar_addr;
+  logic [PARA_AXI_LEN_W-1:0]      w_in_ar_len;
+  logic [2:0]                     w_in_ar_size;
+  logic [1:0]                     w_in_ar_burst;
+  logic [PARA_AXI_LOCK_W-1:0]     w_in_ar_lock;
+  logic [3:0]                     w_in_ar_cache;
+  logic [2:0]                     w_in_ar_prot;
+  logic [3:0]                     w_in_ar_qos;
+  logic [3:0]                     w_in_ar_region;
+
   // Internal signal declarations
   logic                           w_ar_pack;
   logic [PARA_AXI_ADDR_W-1:0]     w_ar_addr;
@@ -106,9 +129,10 @@ module m_vlsit_ups_rd_path #(
   logic [2:0]                     w_ar_size;
   logic [1:0]                     w_ar_burst;
   logic [LPARA_ENTRY_W-1:0]       w_entry;
-  logic                           w_queue_full;
+  logic                           w_txn_done;
+  logic                           w_unused_queue_full;
   logic                           w_queue_empty;
-  logic [LPARA_CNT_W-1:0]         w_queue_count;
+  logic [LPARA_CNT_W-1:0]         w_unused_queue_count;
   logic [LPARA_ENTRY_W-1:0]       w_head_entry;
   logic                           w_head_pop;
   logic                           w_head_pack;
@@ -116,7 +140,6 @@ module m_vlsit_ups_rd_path #(
   logic [2:0]                     w_head_size;
   logic [PARA_AXI_LEN_W-1:0]      w_head_len;
   logic [1:0]                     w_head_burst;
-  logic                           w_head_has_nxt;
   logic                           w_ar_slice_ready;
   logic                           w_ar_acc;
   logic [LPARA_AR_W-1:0]          w_ar_slice_in;
@@ -132,19 +155,26 @@ module m_vlsit_ups_rd_path #(
 
   // Queue entry: the S-side attributes that the R path needs (pack flag, low address bits, size,
   // length, burst).
-  assign w_entry = {w_ar_pack, i_s_ar_addr[LPARA_ADDR_LOW_W-1:0], i_s_ar_size, i_s_ar_len, i_s_ar_burst};
+  assign w_entry = {w_ar_pack, w_in_ar_addr[LPARA_ADDR_LOW_W-1:0], w_in_ar_size, w_in_ar_len, w_in_ar_burst};
 
-  // Head entry fields, and the flag that the queue holds a second entry (used by the R path).
+  // Head entry fields.
   assign {w_head_pack, w_head_addr_low, w_head_size, w_head_len, w_head_burst} = w_head_entry;
-  assign w_head_has_nxt = (w_queue_count > $bits(w_queue_count)'(1'b1));
 
   // AR slice payload: the converted attributes and the fields that pass unchanged.
-  assign w_ar_slice_in = {i_s_ar_id, w_ar_addr, w_ar_len, w_ar_size, w_ar_burst, i_s_ar_lock, i_s_ar_cache, i_s_ar_prot, i_s_ar_qos, i_s_ar_region};
+  assign w_ar_slice_in = {w_in_ar_id, w_ar_addr, w_ar_len, w_ar_size, w_ar_burst, w_in_ar_lock, w_in_ar_cache, w_in_ar_prot, w_in_ar_qos, w_in_ar_region};
 
-  // AR acceptance: the queue has room and the slice is ready. The slice takes the AR in the same
-  // cycle as the queue (it is offered only when the queue has room).
-  assign o_s_ar_ready = ~w_queue_full & w_ar_slice_ready;
-  assign w_ar_acc     = i_s_ar_valid & o_s_ar_ready;
+  // S-side AR acceptance: the input register has room and the outstanding limit is not reached.
+  // Both are registers (REQ-IF-003).
+  assign o_s_ar_ready = w_s_ar_slice_ready & ~w_s_ar_full;
+  assign w_s_ar_acc   = i_s_ar_valid & o_s_ar_ready;
+
+  // The registered AR goes to the queue and to the AR slice in the same cycle. The queue always has
+  // room, because the outstanding limit is its depth.
+  assign w_in_ar_ready = w_ar_slice_ready;
+  assign w_ar_acc      = w_in_ar_valid & w_in_ar_ready;
+
+  // End of a transaction: its last S beat goes to the R slice.
+  assign w_txn_done = w_rbeat_valid & w_rbeat_last & w_r_slice_ready;
 
   // R slice payload: the S beat of the R path.
   assign w_r_slice_in = {w_rbeat_id, w_rbeat_last, w_rbeat_resp, w_rbeat_data};
@@ -153,20 +183,48 @@ module m_vlsit_ups_rd_path #(
   assign {o_m_ar_id, o_m_ar_addr, o_m_ar_len, o_m_ar_size, o_m_ar_burst, o_m_ar_lock, o_m_ar_cache, o_m_ar_prot, o_m_ar_qos, o_m_ar_region} = w_ar_slice_out;
   assign {o_s_r_id, o_s_r_last, o_s_r_resp, o_s_r_data} = w_r_slice_out;
 
-  // Classification and attribute conversion of the AR.
-  m_vlsit_ups_attribute #(
+  // Classification of the AR in front of its input register.
+  m_vlsit_ups_classify #(
     .PARA_AXI_S_DATA_W (PARA_AXI_S_DATA_W),
     .PARA_AXI_M_DATA_W (PARA_AXI_M_DATA_W),
-    .PARA_AXI_ADDR_W   (PARA_AXI_ADDR_W),
     .PARA_AXI_LEN_W    (PARA_AXI_LEN_W),
     .PARA_AXI_LOCK_W   (PARA_AXI_LOCK_W)
-  ) u_ar_attribute (
-    .i_addr       (i_s_ar_addr),
+  ) u_ar_classify (
+    .i_addr_low   (i_s_ar_addr[LPARA_M_BYTES_LOG2-1:0]),
     .i_len        (i_s_ar_len),
     .i_size       (i_s_ar_size),
     .i_burst      (i_s_ar_burst),
     .i_lock       (i_s_ar_lock),
     .i_modifiable (i_s_ar_cache[1]),
+    .o_sel        (w_s_ar_sel)
+  );
+
+  // Input register of the AR channel (subordinate side), with a registered ready.
+  m_vlsit_ups_slice #(
+    .PARA_SLICE_W (LPARA_SEL_W + LPARA_AR_W)
+  ) u_ar_in_slice (
+    .i_clk_axi   (i_clk_axi),
+    .i_rst_n_axi (i_rst_n_axi),
+    .i_valid     (i_s_ar_valid & ~w_s_ar_full),
+    .i_data      ({w_s_ar_sel, i_s_ar_id, i_s_ar_addr, i_s_ar_len, i_s_ar_size, i_s_ar_burst, i_s_ar_lock, i_s_ar_cache, i_s_ar_prot, i_s_ar_qos, i_s_ar_region}),
+    .o_ready     (w_s_ar_slice_ready),
+    .o_valid     (w_in_ar_valid),
+    .o_data      ({w_in_ar_sel, w_in_ar_id, w_in_ar_addr, w_in_ar_len, w_in_ar_size, w_in_ar_burst, w_in_ar_lock, w_in_ar_cache, w_in_ar_prot, w_in_ar_qos, w_in_ar_region}),
+    .i_ready     (w_in_ar_ready)
+  );
+
+  // Attribute conversion of the registered AR.
+  m_vlsit_ups_attribute #(
+    .PARA_AXI_S_DATA_W (PARA_AXI_S_DATA_W),
+    .PARA_AXI_M_DATA_W (PARA_AXI_M_DATA_W),
+    .PARA_AXI_ADDR_W   (PARA_AXI_ADDR_W),
+    .PARA_AXI_LEN_W    (PARA_AXI_LEN_W)
+  ) u_ar_attribute (
+    .i_addr       (w_in_ar_addr),
+    .i_len        (w_in_ar_len),
+    .i_size       (w_in_ar_size),
+    .i_burst      (w_in_ar_burst),
+    .i_sel        (w_in_ar_sel),
     .o_pack       (w_ar_pack),
     .o_addr       (w_ar_addr),
     .o_len        (w_ar_len),
@@ -174,7 +232,18 @@ module m_vlsit_ups_rd_path #(
     .o_burst      (w_ar_burst)
   );
 
-  // Read queue: the entry of an accepted AR, released with the last S beat of its transaction.
+  // Outstanding limit: one more for an accepted AR, one less with its last S beat.
+  m_vlsit_ups_limit #(
+    .PARA_LIMIT_DEPTH (PARA_AXI_RD_OUTSTANDING_DEPTH)
+  ) u_rd_limit (
+    .i_clk_axi   (i_clk_axi),
+    .i_rst_n_axi (i_rst_n_axi),
+    .i_inc       (w_s_ar_acc),
+    .i_dec       (w_txn_done),
+    .o_full      (w_s_ar_full)
+  );
+
+  // Read queue: the entry of an accepted AR, released when the unpacker starts the transaction.
   m_vlsit_sfifo_1clk #(
     .PARA_SFIFO_DEPTH  (PARA_AXI_RD_OUTSTANDING_DEPTH),
     .PARA_SFIFO_DATA_W (LPARA_ENTRY_W)
@@ -183,11 +252,11 @@ module m_vlsit_ups_rd_path #(
     .i_rst_n_fifo (i_rst_n_axi),
     .i_wr_en      (w_ar_acc),
     .i_wr_data    (w_entry),
-    .o_full       (w_queue_full),
+    .o_full       (w_unused_queue_full),
     .i_rd_en      (w_head_pop),
     .o_rd_data    (w_head_entry),
     .o_empty      (w_queue_empty),
-    .o_count      (w_queue_count)
+    .o_count      (w_unused_queue_count)
   );
 
   // Register slice of the AR channel (manager side).
@@ -196,7 +265,7 @@ module m_vlsit_ups_rd_path #(
   ) u_ar_slice (
     .i_clk_axi   (i_clk_axi),
     .i_rst_n_axi (i_rst_n_axi),
-    .i_valid     (i_s_ar_valid & ~w_queue_full),
+    .i_valid     (w_in_ar_valid),
     .i_data      (w_ar_slice_in),
     .o_ready     (w_ar_slice_ready),
     .o_valid     (o_m_ar_valid),
@@ -213,7 +282,6 @@ module m_vlsit_ups_rd_path #(
   ) u_rd_unpack (
     .i_clk_axi       (i_clk_axi),
     .i_rst_n_axi     (i_rst_n_axi),
-    .i_head_has_nxt  (w_head_has_nxt),
     .i_head_valid    (~w_queue_empty),
     .i_head_pack     (w_head_pack),
     .i_head_addr_low (w_head_addr_low),

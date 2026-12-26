@@ -55,7 +55,6 @@ module m_vlsit_sfifo_1clk #(
   logic                         reg_empty;
   logic                         w_wr_acc;
   logic                         w_rd_acc;
-  logic [LPARA_CNT_W-1:0]       w_count_nxt;
 
   // Output mapping: flags and count are registers, the read data is the word at the read pointer.
   assign o_full    = reg_full;
@@ -66,9 +65,6 @@ module m_vlsit_sfifo_1clk #(
   // Acceptance: a write is taken when the FIFO is not full, a read when it is not empty.
   assign w_wr_acc = i_wr_en & ~reg_full;
   assign w_rd_acc = i_rd_en & ~reg_empty;
-
-  // Next occupancy: one more for an accepted write, one less for an accepted read.
-  assign w_count_nxt = reg_count + $bits(w_count_nxt)'(w_wr_acc) - $bits(w_count_nxt)'(w_rd_acc);
 
   // Word storage: each entry stores the write data when the write pointer selects it.
   // Resetless payload: the read side consumes a word only while the empty flag is 0.
@@ -81,7 +77,9 @@ module m_vlsit_sfifo_1clk #(
   end
 
   // Pointers, occupancy and flags: control state, reset asynchronously (active low). The pointers
-  // wrap by themselves because the depth is a power of 2.
+  // wrap by themselves because the depth is a power of 2. The occupancy and the flags change only
+  // when a write or a read comes alone; the flags come from a compare of the occupancy before the
+  // step, so no adder is in front of them.
   always_ff @(posedge i_clk_fifo, negedge i_rst_n_fifo) begin : p_ff_ctrl
     if (!i_rst_n_fifo) begin
       reg_wr_ptr <= '0;
@@ -94,9 +92,11 @@ module m_vlsit_sfifo_1clk #(
         reg_wr_ptr <= reg_wr_ptr + 1'b1;
       if (w_rd_acc)
         reg_rd_ptr <= reg_rd_ptr + 1'b1;
-      reg_count <= w_count_nxt;
-      reg_full  <= (w_count_nxt == $bits(w_count_nxt)'(PARA_SFIFO_DEPTH));
-      reg_empty <= (w_count_nxt == '0);
+      if (w_wr_acc ^ w_rd_acc) begin
+        reg_count <= w_wr_acc ? (reg_count + 1'b1) : (reg_count - 1'b1);
+        reg_full  <= w_wr_acc & (reg_count == $bits(reg_count)'(PARA_SFIFO_DEPTH - 1));
+        reg_empty <= w_rd_acc & (reg_count == $bits(reg_count)'(1'b1));
+      end
     end
   end
 

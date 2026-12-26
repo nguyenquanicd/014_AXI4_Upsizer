@@ -81,7 +81,7 @@ def go(cfg, tmp):
     e = dict(os.environ, TMP=SIM, TEMP=SIM)
     e['PATH'] = os.pathsep.join([os.path.join(SUITE, 'bin'), os.path.join(SUITE, 'lib'), e.get('PATH', '')])
     r = subprocess.run([shutil.which('yosys', path=e['PATH']) or 'yosys', '-m', 'slang', '-q', '-s', name + '.ys'],
-                       capture_output=True, text=True, env=e, cwd=tmp, timeout=900)
+                       capture_output=True, text=True, env=e, cwd=tmp, timeout=3600)
     if r.returncode:
         raise RuntimeError('yosys failed: ' + (r.stdout + r.stderr)[-1500:])
     with open(os.path.join(tmp, name + '.json'), encoding='utf-8') as f:

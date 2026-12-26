@@ -49,19 +49,19 @@
   "condition_aliases": [
     {
       "label": "not selected or one-beat burst",
-      "expression": "!w_upd || w_last"
+      "expression": "!w_bind || i_find_last"
     },
     {
       "label": "first beat of a longer burst",
-      "expression": "w_upd && !w_last"
+      "expression": "w_bind && !i_find_last"
     },
     {
       "label": "last beat not converted",
-      "expression": "!w_upd || !w_last"
+      "expression": "!w_advance || !reg_ctx_state[0]"
     },
     {
       "label": "last beat converted",
-      "expression": "w_upd && w_last"
+      "expression": "w_advance && reg_ctx_state[0]"
     }
   ],
   "layout": {

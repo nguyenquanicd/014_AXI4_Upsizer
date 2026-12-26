@@ -58,7 +58,7 @@
    "AR manager side",
    {
     "name": "o_axi_arvalid",
-    "wave": "0.10.........."
+    "wave": "0..10........."
    },
    {
     "name": "i_axi_arready",
@@ -66,28 +66,28 @@
    },
    {
     "name": "o_axi_araddr",
-    "wave": "x.=x..........",
+    "wave": "x..=x.........",
     "data": [
      "2004"
     ]
    },
    {
     "name": "o_axi_arlen",
-    "wave": "x.=x..........",
+    "wave": "x..=x.........",
     "data": [
      "3"
     ]
    },
    {
     "name": "o_axi_arsize",
-    "wave": "x.=x..........",
+    "wave": "x..=x.........",
     "data": [
      "2"
     ]
    },
    {
     "name": "o_axi_arburst",
-    "wave": "x.=x..........",
+    "wave": "x..=x.........",
     "data": [
      "INCR"
     ]
@@ -101,7 +101,7 @@
    },
    {
     "name": "o_axi_rready",
-    "wave": "0.1.....0....."
+    "wave": "0...1...0....."
    },
    {
     "name": "i_axi_rdata",

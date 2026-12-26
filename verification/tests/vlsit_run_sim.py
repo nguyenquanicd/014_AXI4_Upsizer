@@ -140,7 +140,8 @@ def coverage(outs):
     rows = []
     for key in sorted(tot, key=lambda k: (k.split('.')[0], int(k[13:]) if '.ratio' in k else 0, k)):
         c = tot[key]
-        need = ['axi3'] if key.startswith('COV-006') else ['axi4', 'axi3']
+        # the pending store of the AXI3 top always has room, so its AW input slice never stalls
+        need = ['axi3'] if key.startswith('COV-006') else ['axi4'] if key == 'COV-004.skid_aw_in' else ['axi4', 'axi3']
         ok = any(c.values()) if '.ratio' in key else all(c.get(p, 0) for p in need)
         rows.append((key, c.get('axi4', '-'), c.get('axi3', '-'), 'hit' if ok else 'MISSED'))
         if not ok:

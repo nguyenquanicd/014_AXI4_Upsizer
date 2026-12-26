@@ -1,6 +1,6 @@
 """Generate the WaveJSON files of the waveform plan of the AXI4 upsizer specification from the cycle model.
 
-Usage: python gen_waveforms.py OUT_DIR   (then render each file with vlsit_waveform_svg.py render --cell 54)
+Usage: python gen_waveforms.py OUT_DIR   (then render each file with vlsit_waveform_svg.py render --cell 70, 98 for WF-004)
 """
 import json
 import os
@@ -366,7 +366,7 @@ G_W3 = [['W subordinate side (32 bit)',
          ('o_axi_wlast', None, 'd', f_mw('last'))]]
 
 # WF-001 write INCR pack, aligned
-recs = run(16, aws=[aw(1, 0x1000, 7)], ws=wbeats(range(2, 10), ['a%d' % k for k in range(8)]))
+recs = run(17, aws=[aw(1, 0x1000, 7)], ws=wbeats(range(2, 10), ['a%d' % k for k in range(8)]))
 wf('WF-001', 'upsizer_wf001_write_incr_pack', 'WF-001 write INCR packed, S 32 bit to M 128 bit, 8 beats, aligned start', recs, GW)
 
 # WF-002 write INCR pack unaligned start, partial words
@@ -378,9 +378,9 @@ recs = run(12, aws=[aw(1, 0x2004, 3, cache=0)], ws=wbeats(range(2, 6), ['c%d' % 
 wf('WF-003', 'upsizer_wf003_write_lane_steering', 'WF-003 write lane steering, Non-modifiable (AWCACHE[1] = 0), one S beat per M beat', recs, GW)
 
 # WF-004 write with backpressure
-wc = [2, 3, 4, 5, 6, 7] + list(range(10, 20))
-recs = run(32, aws=[aw(1, 0x1000, 15)], ws=wbeats(wc, ['p%d' % k for k in range(16)]),
-           m_awready_low=lo([(1, 3)]), m_wready_low=lo([(6, 15)]))
+wc = [4, 5, 6, 7, 8, 9] + list(range(12, 22))
+recs = run(34, aws=[aw(1, 0x1000, 15)], ws=wbeats(wc, ['p%d' % k for k in range(16)]),
+           m_awready_low=lo([(1, 5)]), m_wready_low=lo([(8, 17)]))
 wf('WF-004', 'upsizer_wf004_write_backpressure', 'WF-004 write with AWREADY and WREADY low on the manager side and a gap in WVALID', recs, GW)
 
 # WF-005 W before AW
@@ -423,9 +423,9 @@ recs = run(30, depth=2,
 wf('WF-011', 'upsizer_wf011_queue_full', 'WF-011 outstanding queue of depth 2 full: the third AW and the third AR wait', recs, G_AW + G_W + G_AR + G_R)
 
 # WF-012 reset
-a = run(5, aws=[aw(1, 0x1000, 7)], ws=wbeats(range(2, 10), ['m%d' % k for k in range(8)]))
-b = run(16, aws=[aw(7, 0x1000, 3)], ws=wbeats(range(8, 12), ['n%d' % k for k in range(4)]), start=7)
-recs = a + [reset_rec(5), reset_rec(6)] + b
+a = run(7, aws=[aw(1, 0x1000, 7)], ws=wbeats(range(2, 10), ['m%d' % k for k in range(8)]))
+b = run(16, aws=[aw(9, 0x1000, 3)], ws=wbeats(range(10, 14), ['n%d' % k for k in range(4)]), start=9)
+recs = a + [reset_rec(7), reset_rec(8)] + b
 wf('WF-012', 'upsizer_wf012_reset', 'WF-012 reset during a write burst, then a new burst after the release', recs, GW)
 
 # WF-013 AXI3 write data interleave (depth 2)

@@ -124,7 +124,8 @@ module tb_ups #(
       assign m_awlock[1] = 1'b0;
       assign m_arlock[1] = 1'b0;
       assign m_wid = '0;
-      wire [4:0] w_skid = {u_dut.u_rd_path.u_r_slice.reg_skid_valid, u_dut.u_rd_path.u_ar_slice.reg_skid_valid,
+      wire [7:0] w_skid = {1'b0, u_dut.u_rd_path.u_ar_in_slice.reg_skid_valid, u_dut.u_wr_path.u_aw_in_slice.reg_skid_valid,
+                           u_dut.u_rd_path.u_r_slice.reg_skid_valid, u_dut.u_rd_path.u_ar_slice.reg_skid_valid,
                            u_dut.u_wr_path.u_b_slice.reg_skid_valid, u_dut.u_wr_path.u_w_slice.reg_skid_valid,
                            u_dut.u_wr_path.u_aw_slice.reg_skid_valid};   // COV-004
     end else begin : g_dut
@@ -164,7 +165,9 @@ module tb_ups #(
       assign m_awregion = 4'b0;
       assign m_arqos = 4'b0;
       assign m_arregion = 4'b0;
-      wire [4:0] w_skid = {u_dut.u_rd_path.u_r_slice.reg_skid_valid, u_dut.u_rd_path.u_ar_slice.reg_skid_valid,
+      wire [7:0] w_skid = {u_dut.u_wr_path.gen_interleave.u_wr_interleave.u_in_slice.reg_skid_valid,
+                           u_dut.u_rd_path.u_ar_in_slice.reg_skid_valid, u_dut.u_wr_path.u_aw_in_slice.reg_skid_valid,
+                           u_dut.u_rd_path.u_r_slice.reg_skid_valid, u_dut.u_rd_path.u_ar_slice.reg_skid_valid,
                            u_dut.u_wr_path.u_b_slice.reg_skid_valid, u_dut.u_wr_path.u_w_slice.reg_skid_valid,
                            u_dut.u_wr_path.u_aw_slice.reg_skid_valid};   // COV-004
     end
@@ -318,7 +321,7 @@ module tb_ups #(
   int cov_rerr, cov_berr, cov_pk_rerr;
   int cov_ctx_max;
   int m_first, m_ooo;      // AXI3: first data items on the M side, and those out of the AW order (SVA-010)
-  int cov_skid [5];        // COV-004: cycles with the skid register of the AW, W, B, AR, R slice in use
+  int cov_skid [8];        // COV-004: cycles with the skid register of the AW, W, B, AR, R slice and the AW, AR, W input slice in use
   int cov_resp [6];        // COV-005: SLVERR, DECERR on packed reads, not packed reads, writes
   bit cov_slot [RATIO];    // COV-002: start slots of the packed INCR transactions
   int cov_part_first, cov_part_last;                       // COV-002: first / last M word partly used
@@ -1038,7 +1041,7 @@ module tb_ups #(
       if (s_wvalid && !s_wready && aw_seen <= wd_seen) cov_w_noaw++;
       if (s_rvalid && s_rready && r_last_q) cov_r_b2b++;
       r_last_q = s_rvalid && s_rready && s_rlast;
-      for (int q = 0; q < 5; q++) if (g_dut.w_skid[q]) cov_skid[q]++;
+      for (int q = 0; q < 8; q++) if (g_dut.w_skid[q]) cov_skid[q]++;
     end
     if (t_clr) begin
       n_sw = 0; n_sr = 0; t_sw0 = -1; t_swl = -1; t_sr0 = -1; t_srl = -1; t_saw = -1; t_maw = -1; t_sar = -1; t_mar = -1;
@@ -1152,7 +1155,9 @@ module tb_ups #(
   task automatic t_queue_full();                   // TEST-010, WF-011
     int i, wmax, rmax, cyc;
     begin_test("TEST-010 queue full");
-    for (i = 0; i < WR_DEPTH + 3; i++) add_w(i, wa(MB * 4 * i), 1, LSB, 1, CMOD, 0);
+    // the AXI3 write path still converts short transactions while the downstream is stalled (one waits in the merge step and two
+    // in the W slice); a converted transaction no longer counts, so more AW are offered than in the AXI4 profile
+    for (i = 0; i < WR_DEPTH + (AXI3 ? 6 : 3); i++) add_w(i, wa(MB * 4 * i), 1, LSB, 1, CMOD, 0);
     for (i = 0; i < RD_DEPTH + 3; i++) add_r(i, ra(MB * 4 * i), 1, LSB, 1, CMOD, 0);
     m_hold = 1;
     wmax = 0; rmax = 0;
@@ -1206,7 +1211,8 @@ module tb_ups #(
     add_w(2, wa(MB * 24), 7, LSB, 1, CNOM, 0);
     w_ahead = 1; w_en = 1;
     repeat (60) @(posedge clk);
-    if (awk != 1 || w_nbeat[1] != 1 || w_wdone[0]) fail("W beat ahead of its AW: the test did not reach the waiting state");
+    // the W stage holds two beats, so the second transaction gives one or two of them before WREADY goes to 0
+    if (awk != 1 || w_nbeat[1] < 1 || w_nbeat[1] > 2 || w_wdone[0]) fail("W beat ahead of its AW: the test did not reach the waiting state");
     if (s_wready) fail("AXI3: WREADY high while the stage holds a W beat without an accepted AW (REQ-FUNC-018)");
     aw_en = 1;                                     // the AW arrives: both transactions have to complete
     end_test("TEST-021 AXI3 W beat ahead of its AW");
@@ -1220,6 +1226,17 @@ module tb_ups #(
     while (awk < WR_DEPTH) @(posedge clk);         // the pending store is full before the first W beat
     w_newest = 1; w_en = 1;
     end_test("TEST-021 AXI3 write data newest transaction first");
+  endtask
+
+  task automatic t_same_id_single();               // TEST-021, REQ-FUNC-018 (AXI3): a beat of one WID right after a transaction of one beat with the same WID
+    int i;
+    begin_test("TEST-021 AXI3 single beats of one WID");
+    w_en = 0;
+    // one beat, one beat, four beats, and again: every start follows the end of another transaction with the same ID
+    for (i = 0; i < WR_DEPTH + 3; i++) add_w(1, wa(MB * 16 * i), (i % 3 == 2) ? 3 : 0, LSB, 1, (i % 2 == 0) ? CMOD : CNOM, 0);
+    while (awk < WR_DEPTH) @(posedge clk);         // the AWs wait, so that the W beats come in consecutive cycles
+    w_en = 1;
+    end_test("TEST-021 AXI3 single beats of one WID");
   endtask
 
   task automatic t_aw_after_w();                   // TEST-023 (AXI3)
@@ -1259,7 +1276,10 @@ module tb_ups #(
     end_test("TEST-012 longest bursts");
   endtask
 
-  localparam int PERF_MIN_BEATS = 4;   // S beats that the queue has to hold with the response time of this subordinate model
+  // S beats that the outstanding depth has to cover with the response time of this subordinate model. A read counts from the S-side
+  // AR handshake to its last S beat, a write only until its data are converted, so a read needs more.
+  localparam int PERF_MIN_W_BEATS = 4;
+  localparam int PERF_MIN_R_BEATS = 5;
 
   task automatic chk_eq(input string what, input int got, input int want, input string req);
     if (got != want) fail($sformatf("TEST-014 %0s: %0d cycles, expected %0d (%0s)", what, got, want, req));
@@ -1279,9 +1299,9 @@ module tb_ups #(
     end_test("TEST-014 latency");
     $display("PERF latency: AW %0d after %0s, AR %0d, W %0d, B %0d, R %0d", t_maw - (AXI3 ? t_sw0 : t_saw),
              AXI3 ? "the W beat" : "the AW", t_mar - t_sar, t_mw0 - t_sw0, t_sb0 - t_mb0, t_srv - t_mr0);
-    chk_eq("AW latency", t_maw - (AXI3 ? t_sw0 : t_saw), AXI3 ? 2 : 1, "REQ-PERF-002");
-    chk_eq("AR latency", t_mar - t_sar, 1, "REQ-PERF-002");
-    chk_eq("W latency", t_mw0 - t_sw0, AXI3 ? 2 : 1, "REQ-PERF-002");
+    chk_eq("AW latency", t_maw - (AXI3 ? t_sw0 : t_saw), AXI3 ? 3 : 2, "REQ-PERF-002");
+    chk_eq("AR latency", t_mar - t_sar, 2, "REQ-PERF-002");
+    chk_eq("W latency", t_mw0 - t_sw0, AXI3 ? 3 : 1, "REQ-PERF-002");
     chk_eq("B latency", t_sb0 - t_mb0, 1, "REQ-PERF-002");
     chk_eq("R latency", t_srv - t_mr0, 2, "REQ-PERF-002");
     if (err_cnt != fails_before) tests_fail = tests_fail + 1;
@@ -1296,9 +1316,9 @@ module tb_ups #(
     end
     end_test({"TEST-014 throughput ", nm});
     $display("PERF throughput %0s: W %0d beats in %0d cycles, R %0d beats in %0d cycles", nm, n_sw, t_swl - t_sw0 + 1, n_sr, t_srl - t_sr0 + 1);
-    // the depth condition of REQ-PERF-001: a queue of 2 does not hide the round trip of single-beat transactions
-    if (beats * WR_DEPTH >= PERF_MIN_BEATS) chk_eq({nm, " W"}, t_swl - t_sw0 + 1, n_sw, "REQ-PERF-001");
-    if (beats * RD_DEPTH >= PERF_MIN_BEATS) chk_eq({nm, " R"}, t_srl - t_sr0 + 1, n_sr, "REQ-PERF-001");
+    // the depth condition of REQ-PERF-001: a depth below these values does not hide the round trip of single-beat transactions
+    if (beats * WR_DEPTH >= PERF_MIN_W_BEATS) chk_eq({nm, " W"}, t_swl - t_sw0 + 1, n_sw, "REQ-PERF-001");
+    if (beats * RD_DEPTH >= PERF_MIN_R_BEATS) chk_eq({nm, " R"}, t_srl - t_sr0 + 1, n_sr, "REQ-PERF-001");
     if (err_cnt != fails_before) tests_fail = tests_fail + 1;
   endtask
 
@@ -1371,6 +1391,9 @@ module tb_ups #(
     $display("COV COV-004.skid_b %0d", cov_skid[2]);
     $display("COV COV-004.skid_ar %0d", cov_skid[3]);
     $display("COV COV-004.skid_r %0d", cov_skid[4]);
+    if (!AXI3) $display("COV COV-004.skid_aw_in %0d", cov_skid[5]);
+    $display("COV COV-004.skid_ar_in %0d", cov_skid[6]);
+    if (AXI3) $display("COV COV-006.skid_w_in %0d", cov_skid[7]);
     $display("COV COV-005.r_packed_slverr %0d", cov_resp[0]);
     $display("COV COV-005.r_packed_decerr %0d", cov_resp[1]);
     $display("COV COV-005.r_not_packed_slverr %0d", cov_resp[2]);
@@ -1407,7 +1430,8 @@ module tb_ups #(
     err_cnt = 0; tests_run = 0; tests_fail = 0;
     for (i_rep = 0; i_rep < 8; i_rep++) cov_class[i_rep] = 0;
     cov_rerr = 0; cov_berr = 0; cov_ctx_max = 0; cov_switch = 0; m_first = 0; m_ooo = 0;
-    for (i_rep = 0; i_rep < 5; i_rep++) begin cov_ctx_hist[i_rep] = 0; cov_skid[i_rep] = 0; end
+    for (i_rep = 0; i_rep < 5; i_rep++) cov_ctx_hist[i_rep] = 0;
+    for (i_rep = 0; i_rep < 8; i_rep++) cov_skid[i_rep] = 0;
     for (i_rep = 0; i_rep < 6; i_rep++) cov_resp[i_rep] = 0;
     for (i_rep = 0; i_rep < RATIO; i_rep++) cov_slot[i_rep] = 1'b0;
     cov_part_first = 0; cov_part_last = 0; cov_wfull = 0; cov_rfull = 0; cov_w_noaw = 0; cov_r_b2b = 0; cov_wid_noaw = 0;
@@ -1429,6 +1453,7 @@ module tb_ups #(
       if (AXI3) t_interleave();
       if (AXI3 && IL_DEPTH > 1) t_late_aw();
       if (AXI3) t_newest_first();
+      if (AXI3) t_same_id_single();
       if (AXI3) t_aw_after_w();
       t_start_slots();
       t_long();

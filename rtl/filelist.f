@@ -8,7 +8,11 @@
 # Files of this IP.
 common/m_vlsit_sfifo_1clk.sv
 common/m_vlsit_ups_attribute.sv
-common/m_vlsit_ups_beat_addr.sv
+common/m_vlsit_ups_beat_first.sv
+common/m_vlsit_ups_beat_nxt.sv
+common/m_vlsit_ups_beat_eng.sv
+common/m_vlsit_ups_classify.sv
+common/m_vlsit_ups_limit.sv
 common/m_vlsit_ups_rd_unpack.sv
 common/m_vlsit_ups_slice.sv
 common/m_vlsit_ups_rd_path.sv

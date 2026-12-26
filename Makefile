@@ -4,8 +4,8 @@
 # Override on the command line, for example: make verify PY=python3 SEEDS=1 JOBS=2
 PY     ?= python
 SEEDS  ?= 1,2,3
-# Old revision for "make equiv" (default: the RTL before the lint cleanup)
-REF    ?= 7ff078b
+# Old revision for "make equiv" (default: the last commit; not across a pipeline change such as DEC-029)
+REF    ?= HEAD
 JOBS   ?= 3
 # Folder of vlsit_rtl_check.py (skill vlsit-rtl-generator), used by "make rule" only.
 SKILL  ?= $(HOME)/.claude/skills/vlsit-rtl-generator/scripts

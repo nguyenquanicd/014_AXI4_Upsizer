@@ -58,7 +58,7 @@
    "AW manager side",
    {
     "name": "o_axi_awvalid",
-    "wave": "0.10........"
+    "wave": "0..10......."
    },
    {
     "name": "i_axi_awready",
@@ -66,28 +66,28 @@
    },
    {
     "name": "o_axi_awaddr",
-    "wave": "x.=x........",
+    "wave": "x..=x.......",
     "data": [
      "2004"
     ]
    },
    {
     "name": "o_axi_awlen",
-    "wave": "x.=x........",
+    "wave": "x..=x.......",
     "data": [
      "3"
     ]
    },
    {
     "name": "o_axi_awsize",
-    "wave": "x.=x........",
+    "wave": "x..=x.......",
     "data": [
      "2"
     ]
    },
    {
     "name": "o_axi_awburst",
-    "wave": "x.=x........",
+    "wave": "x..=x.......",
     "data": [
      "INCR"
     ]
@@ -97,15 +97,15 @@
    "W subordinate side (32 bit)",
    {
     "name": "i_axi_wvalid",
-    "wave": "0.1...0....."
+    "wave": "0.1.....0..."
    },
    {
     "name": "o_axi_wready",
-    "wave": "0.1...0....."
+    "wave": "0...1...0..."
    },
    {
     "name": "i_axi_wdata",
-    "wave": "x.====x.....",
+    "wave": "x.=..===x...",
     "data": [
      "c0",
      "c1",
@@ -115,14 +115,14 @@
    },
    {
     "name": "i_axi_wstrb",
-    "wave": "x.=...x.....",
+    "wave": "x.=.....x...",
     "data": [
      "F"
     ]
    },
    {
     "name": "i_axi_wlast",
-    "wave": "x.=..=x.....",
+    "wave": "x.=....=x...",
     "data": [
      "0",
      "1"
@@ -133,7 +133,7 @@
    "W manager side (128 bit)",
    {
     "name": "o_axi_wvalid",
-    "wave": "0..1...0...."
+    "wave": "0....1...0.."
    },
    {
     "name": "i_axi_wready",
@@ -141,7 +141,7 @@
    },
    {
     "name": "o_axi_wdata",
-    "wave": "x..====x....",
+    "wave": "x....====x..",
     "data": [
      "--|--|c0|--",
      "--|c1|--|--",
@@ -151,7 +151,7 @@
    },
    {
     "name": "o_axi_wstrb",
-    "wave": "x..====x....",
+    "wave": "x....====x..",
     "data": [
      "00F0",
      "0F00",
@@ -161,7 +161,7 @@
    },
    {
     "name": "o_axi_wlast",
-    "wave": "x..=..=x....",
+    "wave": "x....=..=x..",
     "data": [
      "0",
      "1"
@@ -172,7 +172,7 @@
    "B manager side",
    {
     "name": "i_axi_bvalid",
-    "wave": "0.......10.."
+    "wave": "0.........10"
    },
    {
     "name": "o_axi_bready",
@@ -180,7 +180,7 @@
    },
    {
     "name": "i_axi_bresp",
-    "wave": "x.......=x..",
+    "wave": "x.........=x",
     "data": [
      "OKAY"
     ]
@@ -190,7 +190,7 @@
    "B subordinate side",
    {
     "name": "o_axi_bvalid",
-    "wave": "0........10."
+    "wave": "0..........1"
    },
    {
     "name": "i_axi_bready",
@@ -198,7 +198,7 @@
    },
    {
     "name": "o_axi_bresp",
-    "wave": "x........=x.",
+    "wave": "x..........=",
     "data": [
      "OKAY"
     ]

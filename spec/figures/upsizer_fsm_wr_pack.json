@@ -13,14 +13,14 @@
       "name": "WR-IDLE",
       "conditional_exit": true,
       "hold_conditions": [
-        "no AW accepted"
+        "queue empty"
       ]
     },
     {
       "name": "WR-ACC",
       "conditional_exit": true,
       "hold_conditions": [
-        "queue not empty"
+        "not last beat or next entry"
       ]
     }
   ],
@@ -28,40 +28,40 @@
     {
       "src": "WR-IDLE",
       "dst": "WR-IDLE",
-      "label": "no AW accepted"
+      "label": "queue empty"
     },
     {
       "src": "WR-IDLE",
-      "dst": "WR-ACC",
-      "label": "AW accepted"
-    },
-    {
-      "src": "WR-ACC",
       "dst": "WR-ACC",
       "label": "queue not empty"
     },
     {
       "src": "WR-ACC",
+      "dst": "WR-ACC",
+      "label": "not last beat or next entry"
+    },
+    {
+      "src": "WR-ACC",
       "dst": "WR-IDLE",
-      "label": "last beat, queue empties"
+      "label": "last beat, queue empty"
     }
   ],
   "condition_aliases": [
     {
-      "label": "no AW accepted",
-      "expression": "!w_aw_acc"
-    },
-    {
-      "label": "AW accepted",
-      "expression": "w_aw_acc"
+      "label": "queue empty",
+      "expression": "!i_head_valid"
     },
     {
       "label": "queue not empty",
-      "expression": "!(o_head_pop && o_count == 1 && !w_aw_acc)"
+      "expression": "i_head_valid"
     },
     {
-      "label": "last beat, queue empties",
-      "expression": "o_head_pop && o_count == 1 && !w_aw_acc"
+      "label": "not last beat or next entry",
+      "expression": "!w_load || i_head_valid"
+    },
+    {
+      "label": "last beat, queue empty",
+      "expression": "w_load && !i_head_valid"
     }
   ],
   "layout": {

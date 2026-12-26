@@ -152,7 +152,7 @@ def main():
         if hs['mb_hs']:
             b_pending.pop(0)
         cyc += 1
-        if pa == len(txns) and all(finished) and not b_pending and not u.b_sl.v and not u.w_sl.v and not u.aw_sl.v and not u.awq and not m_aw and u.w_stage is None:
+        if pa == len(txns) and all(finished) and not b_pending and not u.b_sl.v and not u.w_sl.v and not u.aw_sl.v and not u.awq and not m_aw and not u.w_in.v and u.mrg is None:
             break
     else:
         errors.append('timeout (deadlock) after %d cycles' % cyc)
