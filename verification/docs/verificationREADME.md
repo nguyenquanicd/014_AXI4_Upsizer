@@ -35,7 +35,7 @@ all runs and fails when a goal of COV-001 to COV-006 is not hit; its report is `
 another file).
 
 On Windows run from PowerShell (the runner puts `msys64\ucrt64\bin` in front of PATH for the C++ build; it looks for
-`~/Tools/msys64` and `C:\msys64`, or set `VLSIT_MSYS`). `OSS_CAD_SUITE` selects the Verilator installation.
+`~/Tools/msys64` and `msys64`, or set `VLSIT_MSYS`). `OSS_CAD_SUITE` selects the Verilator installation.
 A run passes when the last lines are `assertion failures: 0, assertions never exercised: 0` and `PASS tb_ups`.
 
 ## Configurations (specification section 4)
