@@ -4,72 +4,63 @@
 
 AXI3/AXI4 data-width upsizer supporting multiple bus-width profiles.
 
-**Status:** Inventory: 12 RTL source file(s), 2 specification/reference artifact(s), and 43 verification file(s) are present. Functional, lint, CDC/RDC, formal, and synthesis status was not rerun or re-certified by this directory reorganization.
+**Status (2026-12-26):** 16 RTL source files. Lint, rule check and the combinational path check pass; the regression passes 48 of 48 runs with all coverage goals hit ([report](verification/docs/regression_report.md)). No synthesis, timing, area or formal run was done (TBD-001 of the specification).
 
-## Standard directory structure
+## Directory structure
 
 ~~~text
-<IP>/
-├── README.md             Overall IP description and current status
-├── LICENSE               Usage terms and retained upstream notices
-├── spec/
-│   ├── README.md          Index of key specifications, registers, and figures
-│   └── spec/figures/           Block diagrams, waveforms, and specification figures
-├── rtl/                   Active synthesizable RTL; the sole filelist is filelist.f
-├── lint/                  Lint setup and retained lint evidence
-├── cdc/                   Clock-domain-crossing analysis and reports
-├── rdc/                   Reset-domain-crossing analysis and reports
-├── sdc/                   Timing constraints and timing collateral
-├── syn/                   Synthesis setup and evidence
-├── research/              Source research and external references
-├── verification/          Exactly five direct categories
-│   ├── docs/              Flat folder for plans, reports, and documentation
-│   ├── tests/             Reusable testcase sources and generators
-│   ├── models/            Independent reference models
-│   ├── env/               Testbench, BFMs, scripts, and configuration
-│   └── sim/               Isolated runs and preserved run archives
-├── review/
-│   ├── reference/         Supporting review evidence
-│   └── *.md               One Markdown report per review step
-└── archive/               Historical source snapshots and inactive collateral
+014_AXI4_Upsizer/
+├── README.md              IP description and current status
+├── LICENSE                Usage terms
+├── Makefile               Lint, rule check, regression and other targets (make help)
+├── spec/                  Design specification, index and question log
+│   └── figures/           Block diagram, FSM diagrams and waveforms
+├── rtl/                   Synthesizable RTL; the only file list is filelist.f
+│   ├── axi3/              AXI3 top
+│   ├── axi4/              AXI4 top
+│   └── common/            Modules shared by both tops
+├── sdc/                   Timing constraints
+├── research/              Source research and references
+├── review/                Specification and implementation reviews
+└── verification/
+    ├── docs/              Verification description and regression report
+    ├── tests/             Runner, assertions, lint, structural checks and injected bugs
+    ├── models/            Cycle model and its checks
+    └── env/               Testbench
 ~~~
 
-000_Common is a shared-library exception and does not use this per-IP layout. Existing self-contained simulation workspaces remain atomic under verification/sim/ where moving their internal files would invalidate recorded run inputs or relative-path assumptions. formal/ is used when a standalone formal environment can be separated safely; otherwise formal collateral remains inside that self-contained verification package.
+Simulation builds and logs go to `verification/sim/`, which the runner creates and git ignores.
 
 ## Tổng quan IP và trạng thái
 
-AXI3/AXI4 data-width upsizer supporting multiple bus-width profiles.
+Bộ tăng độ rộng dữ liệu AXI3/AXI4, hỗ trợ nhiều cấu hình độ rộng bus.
 
-**Trạng thái:** Inventory: 12 RTL source file(s), 2 specification/reference artifact(s), and 43 verification file(s) are present. Functional, lint, CDC/RDC, formal, and synthesis status was not rerun or re-certified by this directory reorganization.
+**Trạng thái (2026-12-26):** 16 file nguồn RTL. Lint, rule check và kiểm tra đường tổ hợp đều pass; regression pass 48/48 lượt và đạt mọi mục tiêu coverage ([báo cáo](verification/docs/regression_report.md)). Chưa chạy synthesis, timing, diện tích hay formal (TBD-001 của đặc tả).
 
-## Cấu trúc thư mục chuẩn
+## Cấu trúc thư mục
 
 ~~~text
-<IP>/
-├── README.md             Mô tả IP và trạng thái có bằng chứng
-├── LICENSE               Điều khoản sử dụng và thông báo nguồn
-├── spec/
-│   ├── README.md          Chỉ mục đặc tả, thanh ghi và hình vẽ chính
-│   └── spec/figures/           Sơ đồ khối, waveform và hình của đặc tả
-├── rtl/                   RTL tổng hợp được; filelist duy nhất là filelist.f
-├── lint/                  Cấu hình lint và bằng chứng lint
-├── cdc/                   Phân tích và báo cáo crossing clock domain
-├── rdc/                   Phân tích và báo cáo crossing reset domain
-├── sdc/                   Ràng buộc và tài liệu timing
-├── syn/                   Cấu hình và bằng chứng synthesis
+014_AXI4_Upsizer/
+├── README.md              Mô tả IP và trạng thái hiện tại
+├── LICENSE                Điều khoản sử dụng
+├── Makefile               Lint, rule check, regression và các target khác (make help)
+├── spec/                  Đặc tả thiết kế, chỉ mục và nhật ký hỏi đáp
+│   └── figures/           Sơ đồ khối, sơ đồ FSM và waveform
+├── rtl/                   RTL tổng hợp được; file list duy nhất là filelist.f
+│   ├── axi3/              Top AXI3
+│   ├── axi4/              Top AXI4
+│   └── common/            Module dùng chung cho hai top
+├── sdc/                   Ràng buộc timing
 ├── research/              Nghiên cứu nguồn và tài liệu tham khảo
-├── verification/          Đúng năm loại thư mục trực tiếp
-│   ├── docs/              Thư mục phẳng chứa plan, report và tài liệu
-│   ├── tests/             Testcase và script sinh testcase
-│   ├── models/            Reference model độc lập
-│   ├── env/               Testbench, BFM, script và cấu hình
-│   └── sim/               Run mô phỏng và archive được giữ lại
-├── review/
-│   ├── reference/         Bằng chứng hỗ trợ review
-│   └── *.md               Mỗi bước review có một report Markdown
-└── archive/               Snapshot RTL cũ và tài liệu không còn hoạt động
+├── review/                Review đặc tả và review thực thi
+└── verification/
+    ├── docs/              Mô tả kiểm chứng và báo cáo regression
+    ├── tests/             Runner, assertion, lint, kiểm tra cấu trúc và lỗi cài thử
+    ├── models/            Mô hình chu kỳ và các kiểm tra của nó
+    └── env/               Testbench
 ~~~
 
+Bản build và log mô phỏng nằm trong `verification/sim/`, do runner tự tạo và được git bỏ qua.
 
 ## English
 
@@ -82,13 +73,13 @@ Status (2026-12-26): RTL for both AXI4 and AXI3 is present under `rtl/`. The Ups
 | [spec/AXI4_Upsizer_Design_Specification.md](spec/AXI4_Upsizer_Design_Specification.md) | The specification (22 sections of the VLSIT template) |
 | `rtl/` | AXI4 and AXI3 tops and shared Upsizer RTL; local queue module at `rtl/common/m_vlsit_sfifo_1clk.sv` |
 | `verification/` | Verilator testbench, assertions, 16-configuration regression runner with coverage goals, lint, combinational path check, and mutation runner; `make help` lists the targets |
-| `spec/figures/` | Block diagram (`axi_upsizer_block_diagram.drawio`, `.svg`, `.png`, diagram spec JSON) and the 13 waveforms (`upsizer_wf001_...` to `upsizer_wf013_...`, WaveJSON source and SVG) |
+| `spec/figures/` | Block diagram (`axi_upsizer_block_diagram.drawio`, `.svg`, `.png`, diagram spec JSON), the FSM diagrams (`upsizer_fsm_...`) and the 13 waveforms (`upsizer_wf001_...` to `upsizer_wf013_...`, WaveJSON source and SVG) |
 | `verification/models/` | Reference cycle model of the specification (`ups_cycle_model.py`), the waveform generator (`gen_waveforms.py`) and the byte-level checks (`check_model.py`, `check_interleave.py` for the AXI3 write interleave) and the equivalence check of the optimized combinational forms (`check_equivalence.py`); not RTL |
 | `sdc/m_vlsit_axi_upsizer.sdc` | Clock definition and the statement that the IP owns no exception (variable `T_CLK_AXI` set by the SoC) |
 | `research/reference_ip_log.md` | Reference IP research log (ideas only, nothing copied) |
 | `research/axi3_write_interleave_source.md` | Source and paraphrased rules of the AXI3 write data interleaving (Arm IHI 0022B 8.4, 8.5) |
 | `research/source_docs/` | Local copy of the Arm PDF (licensed, ignored by git, never committed) |
-| `qa_log.md` | Questions and answers with the user that fixed the decisions DEC-001 to DEC-022 |
+| `spec/qa_log.md` | Questions and answers with the user that fixed the decisions DEC-001 to DEC-022 |
 
 Run the model check from `verification/models/`:
 
@@ -98,7 +89,7 @@ python check_interleave.py 200 1 2
 python check_equivalence.py
 ```
 
-Environment variables `UPS_S` and `UPS_M` (bits) select other widths, for example `UPS_S=8 UPS_M=1024`. The waveform files are regenerated with `python gen_waveforms.py <dir>` and rendered with `vlsit_waveform_svg.py render <file> --out <file>.svg --cell 54`.
+Environment variables `UPS_S` and `UPS_M` (bits) select other widths, for example `UPS_S=8 UPS_M=1024`. The waveform files are regenerated with `python gen_waveforms.py <dir>` and rendered with `vlsit_waveform_svg.py render <file> --out <file>.svg --cell 70` (98 for WF-004).
 
 ## Tiếng Việt
 
